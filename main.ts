@@ -9,7 +9,7 @@
 //   node serve.ts                                   play it at http://localhost:8080
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
-import { copyFileSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier } from './vendor/makefun-game.ts';
@@ -43,6 +43,7 @@ function copyTree(from: string, to: string): number {
   return count;
 }
 
+if (!existsSync(join(here, 'game', 'index.html'))) throw new Error('game/index.html is missing: nothing to play');
 mkdirSync(out, { recursive: true });
 const gameFiles = copyTree(join(here, 'game'), join(out, 'game'));
 const shots = copyTree(join(here, 'screenshots'), join(out, 'screenshots'));
