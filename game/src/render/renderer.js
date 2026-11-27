@@ -40,6 +40,18 @@ function drawEffects(ctx, effects) {
   }
 }
 
+/** Farmer Hollis shouts as he runs: a new line every few seconds, fitted to where the chase is. */
+const SHOUTS = {
+  farmyard: ['Come back here, drumstick!', 'The oven is preheating!', 'Nobody outruns Hollis!'],
+  patch: ['Not my pumpkins!', 'You’ll look great with gravy!', 'Stop gobbling and stand still!'],
+  kitchen: ['Get off my counter!', 'Mind the oven, it’s for YOU!', 'Somebody shut that door!'],
+};
+
+function farmerShout(state) {
+  const lines = SHOUTS[['farmyard', 'patch', 'kitchen'][state.stageIndex]] ?? SHOUTS.farmyard;
+  return lines[Math.floor(state.time / 4) % lines.length];
+}
+
 function hideSpotNear(state) {
   const worldX = state.scroll + state.turkey.x;
   return state.hazards.some((hazard) => KINDS[hazard.kind].effect === EFFECT_HIDE && !hazard.used && worldX > hazard.x + 10 && worldX < hazard.x + hazard.w - 10);
@@ -74,6 +86,7 @@ export function drawWorld(ctx, state) {
     if (farmerMode === 'windup') hudText(ctx, '!', fx + 10, GROUND_Y - 200, 40, '#ff4a3a', 'center');
     if (farmerMode === 'search') hudText(ctx, '?', fx + 10, GROUND_Y - 196, 36, PALETTE.cream, 'center');
     if (farmerMode === 'lunge') hudText(ctx, 'GOTCHA—', fx + 20, GROUND_Y - 196, 22, '#ff4a3a', 'center');
+    else if ((farmerMode === 'chase' || farmerMode === 'recover') && fx > 30) drawPrompt(ctx, fx + 40, GROUND_Y - 200, farmerShout(state));
   } else if (farmerMode !== 'lost' && farmerMode !== 'search') drawFarmerArrow(ctx, farmer.gap);
 
   if (!turkey.hidden) {

@@ -139,8 +139,10 @@ export function drawThrowWarning(ctx, high, x, y) {
 export function drawPrompt(ctx, x, y, message) {
   ctx.font = `bold 13px ${FONT}`;
   const w = ctx.measureText(message).width + 20;
-  panel(ctx, x - w / 2, y - 14, w, 28, 'rgba(255,244,220,0.92)');
-  text(ctx, message, x, y, 13, PALETTE.ink, 'center');
+  // Kept fully on screen even when the speaker stands at the edge.
+  const cx = Math.max(w / 2 + 6, Math.min(VIEW.width - w / 2 - 6, x));
+  panel(ctx, cx - w / 2, y - 14, w, 28, 'rgba(255,244,220,0.92)');
+  text(ctx, message, cx, y, 13, PALETTE.ink, 'center');
 }
 
 /** The farmer off the left edge: an arrow and how far back he is. */
