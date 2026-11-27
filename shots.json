@@ -1,0 +1,6 @@
+[
+  { "name": "1-title.jpg", "query": "?shot=title&seed=3" },
+  { "name": "2-farmyard-hide.jpg", "query": "?shot=farm&seed=3" },
+  { "name": "3-kitchen-ovens.jpg", "query": "?shot=kitchen&seed=3" },
+  { "name": "4-caught.jpg", "query": "?shot=end&seed=3" }
+]
