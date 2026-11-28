@@ -1,6 +1,6 @@
 [
-  { "name": "1-title.jpg", "query": "?shot=title&seed=3" },
-  { "name": "2-farmyard-hide.jpg", "query": "?shot=farm&seed=3" },
-  { "name": "3-kitchen-ovens.jpg", "query": "?shot=kitchen&seed=3" },
-  { "name": "4-caught.jpg", "query": "?shot=end&seed=3" }
+  { "name": "1-kitchen-chase.jpg", "query": "?shot=chase&seed=4" },
+  { "name": "2-title.jpg", "query": "?shot=title&seed=1" },
+  { "name": "3-barn-stealth.jpg", "query": "?shot=stealth&seed=1" },
+  { "name": "4-escaped.jpg", "query": "?shot=end&seed=1" }
 ]

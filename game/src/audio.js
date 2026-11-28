@@ -1,137 +1,123 @@
-// Every sound is synthesised with Web Audio, so the game ships no audio files: a gobble for jumps,
-// a flap, thuds and sizzles for hits, a whoosh for knives, an alarm sting when the turkey is
-// spotted, a fanfare for escaping, and a jaunty banjo-ish chase loop that speeds up indoors.
+// Sound, all synthesised with WebAudio (no files): a plucky hoedown loop that speeds up stage by stage,
+// and one effect per game event (gobble jump, flap, hit, corn, power-up, spotted, shake-off, knife...).
+import { EV } from './pip.js';
 
-const NOTES = [196, 220, 247, 294, 330, 392, 440, 494, 587];
-const TUNE = [0, 2, 4, 5, 4, 2, 3, 1, 0, 2, 4, 7, 5, 4, 2, 0];
-const BASS = [0, 0, 3, 3, 1, 1, 4, 4];
+const SCALE = [0, 2, 4, 7, 9, 12, 14, 16];
+const TUNE = [0, 2, 4, 2, 5, 4, 2, 0, 3, 4, 5, 7, 5, 4, 2, 1];
+const BASS = [0, 0, 3, 3, 4, 4, 0, 0];
 
 export function createAudio() {
   let ctx = null;
   let master = null;
   let muted = false;
   let musicOn = false;
-  let nextBeat = 0;
-  let beat = 0;
-  let tempo = 0.16;
+  let nextNote = 0;
+  let step = 0;
+  let tempo = 1;
 
   function ensure() {
     if (ctx) return true;
-    const Context = window.AudioContext || window.webkitAudioContext;
-    if (!Context) return false;
-    ctx = new Context();
+    const Ctor = window.AudioContext || window.webkitAudioContext;
+    if (!Ctor) return false;
+    ctx = new Ctor();
     master = ctx.createGain();
     master.gain.value = muted ? 0 : 0.5;
     master.connect(ctx.destination);
     return true;
   }
 
-  function tone(freq, start, length, type = 'square', volume = 0.15, slideTo = 0) {
+  function tone(freq, start, length, { type = 'triangle', gain = 0.2, slide = 0 } = {}) {
     const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
+    const amp = ctx.createGain();
     osc.type = type;
     osc.frequency.setValueAtTime(freq, start);
-    if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, start + length);
-    gain.gain.setValueAtTime(volume, start);
-    gain.gain.exponentialRampToValueAtTime(0.0001, start + length);
-    osc.connect(gain).connect(master);
+    if (slide) osc.frequency.exponentialRampToValueAtTime(Math.max(30, freq * slide), start + length);
+    amp.gain.setValueAtTime(0.0001, start);
+    amp.gain.exponentialRampToValueAtTime(gain, start + 0.01);
+    amp.gain.exponentialRampToValueAtTime(0.0001, start + length);
+    osc.connect(amp);
+    amp.connect(master);
     osc.start(start);
     osc.stop(start + length + 0.02);
   }
 
-  function noise(start, length, volume = 0.2, filterFreq = 1200) {
-    const buffer = ctx.createBuffer(1, Math.max(1, Math.floor(ctx.sampleRate * length)), ctx.sampleRate);
+  function noise(start, length, gain = 0.2, freq = 1200) {
+    const buffer = ctx.createBuffer(1, Math.floor(ctx.sampleRate * length), ctx.sampleRate);
     const data = buffer.getChannelData(0);
-    for (let i = 0; i < data.length; i += 1) data[i] = Math.random() * 2 - 1;
-    const source = ctx.createBufferSource();
-    source.buffer = buffer;
+    for (let i = 0; i < data.length; i += 1) data[i] = (Math.random() * 2 - 1) * (1 - i / data.length);
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
     const filter = ctx.createBiquadFilter();
     filter.type = 'bandpass';
-    filter.frequency.value = filterFreq;
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(volume, start);
-    gain.gain.exponentialRampToValueAtTime(0.0001, start + length);
-    source.connect(filter).connect(gain).connect(master);
-    source.start(start);
+    filter.frequency.value = freq;
+    const amp = ctx.createGain();
+    amp.gain.value = gain;
+    src.connect(filter);
+    filter.connect(amp);
+    amp.connect(master);
+    src.start(start);
   }
 
-  const SOUNDS = {
-    gobble(t) {
-      for (let i = 0; i < 4; i += 1) tone(520 - i * 40, t + i * 0.05, 0.05, 'sawtooth', 0.08, 300);
-    },
-    flap(t) {
-      noise(t, 0.12, 0.18, 900);
-    },
-    trip(t) {
-      tone(140, t, 0.18, 'triangle', 0.25, 70);
-    },
-    hurt(t) {
-      noise(t, 0.3, 0.25, 2600);
-      tone(300, t, 0.25, 'sawtooth', 0.1, 120);
-    },
-    corn(t) {
-      tone(880, t, 0.06, 'square', 0.07);
-      tone(1320, t + 0.05, 0.08, 'square', 0.06);
-    },
-    throw(t) {
-      noise(t, 0.25, 0.14, 4000);
-      tone(900, t, 0.2, 'sine', 0.05, 1600);
-    },
-    spotted(t) {
-      tone(660, t, 0.12, 'square', 0.12);
-      tone(880, t + 0.12, 0.2, 'square', 0.12);
-    },
-    hide(t) {
-      noise(t, 0.2, 0.15, 500);
-    },
-    shake(t) {
-      [392, 494, 587].forEach((f, i) => tone(f, t + i * 0.08, 0.14, 'triangle', 0.12));
-    },
-    dash(t) {
-      tone(300, t, 0.25, 'sawtooth', 0.08, 900);
-    },
-    stage(t) {
-      [330, 392, 494].forEach((f, i) => tone(f, t + i * 0.1, 0.16, 'triangle', 0.12));
-    },
-    caught(t) {
-      [392, 330, 262, 196].forEach((f, i) => tone(f, t + i * 0.18, 0.22, 'triangle', 0.15));
-    },
-    escaped(t) {
-      [392, 494, 587, 784, 587, 784].forEach((f, i) => tone(f, t + i * 0.11, 0.2, 'square', 0.1));
-    },
-  };
+  /** A turkey "gobble": a quick wobbling warble. */
+  function gobble(t, pitch = 1) {
+    for (let i = 0; i < 4; i += 1) tone((520 - i * 40) * pitch, t + i * 0.05, 0.05, { type: 'square', gain: 0.06, slide: 0.7 });
+  }
+
+  const effects = [
+    [EV.JUMP, (t) => tone(420, t, 0.14, { type: 'square', gain: 0.07, slide: 1.8 })],
+    [EV.FLAP, (t) => noise(t, 0.12, 0.18, 900)],
+    [EV.HIT, (t) => { noise(t, 0.25, 0.35, 400); tone(200, t, 0.3, { type: 'sawtooth', gain: 0.12, slide: 0.4 }); }],
+    [EV.CORN, (t) => tone(880, t, 0.08, { gain: 0.08, slide: 1.5 })],
+    [EV.POWER, (t) => [0, 4, 7, 12].forEach((n, i) => tone(523 * 2 ** (n / 12), t + i * 0.06, 0.16, { gain: 0.1 }))],
+    [EV.SPOTTED, (t) => { tone(880, t, 0.12, { type: 'square', gain: 0.1 }); tone(660, t + 0.12, 0.2, { type: 'square', gain: 0.1 }); }],
+    [EV.SHAKE, (t) => { gobble(t + 0.05, 1.2); [0, 5, 9].forEach((n, i) => tone(440 * 2 ** (n / 12), t + i * 0.08, 0.2, { gain: 0.09 })); }],
+    [EV.KNIFE, (t) => noise(t, 0.3, 0.22, 3200)],
+    [EV.STAGE, (t) => [0, 7, 12].forEach((n, i) => tone(392 * 2 ** (n / 12), t + i * 0.1, 0.22, { gain: 0.1 }))],
+    [EV.BAIT, (t) => tone(300, t, 0.2, { gain: 0.08, slide: 2.2 })],
+    [EV.HIDE, (t) => noise(t, 0.2, 0.2, 600)],
+    [EV.BARK, (t) => { tone(300, t, 0.08, { type: 'sawtooth', gain: 0.12, slide: 0.6 }); tone(320, t + 0.16, 0.08, { type: 'sawtooth', gain: 0.12, slide: 0.6 }); }],
+    [EV.NEAR, (t) => tone(1046, t, 0.1, { gain: 0.07, slide: 1.3 })],
+    [EV.DASH, (t) => { gobble(t, 1.4); noise(t, 0.18, 0.12, 1800); }],
+    [EV.BLOCK, (t) => tone(1200, t, 0.2, { type: 'sine', gain: 0.1, slide: 0.5 })],
+  ];
 
   return {
-    /** Unlocks audio on the first key or click (browsers keep it silent until then). */
-    wake() {
-      if (!ensure()) return;
-      if (ctx.state === 'suspended') ctx.resume();
+    get muted() {
+      return muted;
     },
-    play(name) {
-      if (!ctx || muted || !SOUNDS[name]) return;
-      SOUNDS[name](ctx.currentTime + 0.01);
+    /** Called from a click or key press: browsers only start audio after a gesture. */
+    unlock() {
+      if (ensure() && ctx.state === 'suspended') ctx.resume();
     },
     toggleMute() {
       muted = !muted;
       if (master) master.gain.value = muted ? 0 : 0.5;
-      return !muted;
     },
-    isOn() {
-      return !muted;
+    play(events, outcome) {
+      if (!ctx || muted || !events) return;
+      const t = ctx.currentTime + 0.01;
+      for (const [bit, fn] of effects) if (events & bit) fn(t);
+      if (events & EV.OVER) {
+        const notes = outcome === 'escaped' ? [0, 4, 7, 12, 16] : [7, 5, 3, 0];
+        notes.forEach((n, i) => tone(392 * 2 ** (n / 12), t + i * 0.14, 0.3, { gain: 0.12, type: outcome === 'escaped' ? 'triangle' : 'sawtooth' }));
+      }
     },
-    setMusic(on, stageIndex = 0) {
+    music(on, stageIndex = 0) {
       musicOn = on;
-      tempo = [0.17, 0.15, 0.13][stageIndex] ?? 0.15;
+      tempo = 1 + stageIndex * 0.08;
     },
-    /** Schedules the chase loop a little ahead of time; call every frame. */
+    /** Schedules the hoedown a little ahead of time; call once per frame. */
     tick() {
       if (!ctx || !musicOn || muted) return;
-      if (nextBeat < ctx.currentTime) nextBeat = ctx.currentTime + 0.05;
-      while (nextBeat < ctx.currentTime + 0.2) {
-        tone(NOTES[TUNE[beat % TUNE.length]] * 2, nextBeat, tempo * 0.9, 'triangle', 0.045);
-        if (beat % 2 === 0) tone(NOTES[BASS[(beat / 2) % BASS.length]] / 2, nextBeat, tempo * 1.6, 'sine', 0.08);
-        nextBeat += tempo;
-        beat += 1;
+      const beat = 0.16 / tempo;
+      if (nextNote < ctx.currentTime) nextNote = ctx.currentTime + 0.05;
+      while (nextNote < ctx.currentTime + 0.2) {
+        const n = TUNE[step % TUNE.length];
+        if (step % 2 === 0 || n !== TUNE[(step - 1 + TUNE.length) % TUNE.length]) tone(392 * 2 ** (SCALE[n % SCALE.length] / 12), nextNote, beat * 0.9, { type: 'triangle', gain: 0.05 });
+        if (step % 4 === 0) tone(98 * 2 ** (SCALE[BASS[(step / 4) % BASS.length]] / 12), nextNote, beat * 2.5, { type: 'sine', gain: 0.09 });
+        if (step % 2 === 1) noise(nextNote, 0.04, 0.03, 5000);
+        nextNote += beat;
+        step += 1;
       }
     },
   };

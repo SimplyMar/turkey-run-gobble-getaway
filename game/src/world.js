@@ -1,324 +1,446 @@
-// One escape in progress: scrolls the course, moves the turkey, the farmer and the flying knives,
-// settles every touch, keeps score, and decides when the turkey is caught or gets away.
-import { ESCAPE_METRES, FARMER, GROUND_Y, PX_PER_METRE, SCORE, STAGES, TURKEY, VIEW } from './config.js';
-import { createTurkey, hurtTurkey, paceShare, stepTurkey, tryDash, tryJump, turkeyBox } from './turkey.js';
-import { createFarmer, endSearch, farmerScreenX, startSearch, stepFarmer, CHASE, GRAB, LOST, SEARCH } from './farmer.js';
-import { EFFECT_HIDE, EFFECT_HURT, EFFECT_PICKUP, EFFECT_SLOW, EFFECT_TRIP, KINDS, RACK_RANGE, hazardBox, ovenFlameBox, overlaps } from './hazards.js';
-import { createSpawner, stageAt } from './spawner.js';
-import { burst, createEffects, popText, stepEffects } from './effects.js';
+// The rules of one run, step by step: Pip's moves, hiding and the lantern search, the farm crew,
+// obstacles, knives, rolling pins, corn bait, pickups, scoring, stages and the two endings.
+// Pure state and numbers, no drawing, so tests and the screenshot scenes run the very same rules.
+import { BAIT, ESCAPE_METRES, GROUND_Y, HOLLIS, MARGE, PX_PER_METRE, SCORE, STAGES, STEP } from './config.js';
+import { seededRandom } from './random.js';
+import { EV, createPip, hurtPip, pipBox, pipPace, stepPip } from './pip.js';
+import {
+  beginSearch, biscuitBox, createBiscuit, createHollis, endSearch, hollisScreenX, hollisTumbles,
+  lureCrew, stepBiscuit, stepHollis,
+} from './pursuers.js';
+import { coverSpan, dangerBoxes, hazardRule, heatState, isSlow, moveHazard } from './hazards.js';
+import { applyPickup } from './powerups.js';
+import { createCourse, extendCourse, pruneCourse, stageIndexAt } from './course.js';
+import { burst, callout, createFx, floatText, stepFx } from './fx.js';
 
-export const EV_JUMP = 1 << 0;
-export const EV_FLAP = 1 << 1;
-export const EV_TRIP = 1 << 2;
-export const EV_HURT = 1 << 3;
-export const EV_CORN = 1 << 4;
-export const EV_THROW = 1 << 5;
-export const EV_LUNGE = 1 << 6;
-export const EV_HIDE = 1 << 7;
-export const EV_SPOTTED = 1 << 8;
-export const EV_SHAKEOFF = 1 << 9;
-export const EV_STAGE = 1 << 10;
-export const EV_NEARMISS = 1 << 11;
-export const EV_DASH = 1 << 12;
-export const EV_OVER = 1 << 13;
-export const EV_FEATHER = 1 << 14;
+export { EV };
 
-export const OUTCOME_CAUGHT = 'caught';
-export const OUTCOME_ROASTED = 'roasted';
-export const OUTCOME_ESCAPED = 'escaped';
-
-/** Points so far: corn, close shaves, shake-offs and the escape bonus, plus a point a metre. */
-export function totalScore(state) {
-  return state.score + Math.floor(state.metres) * SCORE.perMetre;
+function overlap(a, b) {
+  return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 }
 
-export function createWorld(seededRandom) {
-  let random = seededRandom;
-  let spawner = createSpawner(random);
-  const state = {};
+export function createState(seed) {
+  const rng = seededRandom(seed);
+  return {
+    seed,
+    rng,
+    time: 0,
+    scroll: 0,
+    metres: 0,
+    speed: 0,
+    stageIndex: 0,
+    pip: createPip(),
+    hollis: createHollis(rng),
+    biscuit: createBiscuit(rng),
+    hazards: [],
+    pickups: [],
+    knives: [],
+    pins: [],
+    baits: [],
+    bait: BAIT.start,
+    detect: 0,
+    coverQuality: 1,
+    fidget: false,
+    tooClose: -1,
+    points: 0,
+    stats: {
+      corn: 0, nearMisses: 0, hides: 0, shakeOffs: 0, baitsUsed: 0, dogBaited: 0,
+      powerups: 0, hits: 0, trips: 0, knivesDodged: 0, ovensPassed: 0,
+    },
+    outcome: null,
+    overT: 0,
+    banner: { index: 0, t: 2.6 },
+    cam: { zoom: 1 },
+    course: createCourse(),
+    fx: createFx(seed),
+  };
+}
 
-  function reset() {
-    spawner.reset();
-    Object.assign(state, {
-      time: 0,
-      scroll: 0,
-      metres: 0,
-      stageIndex: 0,
-      turkey: createTurkey(),
-      farmer: createFarmer(),
-      hazards: [],
-      knives: [],
-      effects: createEffects(),
-      score: 0,
-      corn: 0,
-      nearMisses: 0,
-      shakeOffs: 0,
-      outcome: '',
-      shake: 0,
-      banner: { text: STAGES[0].name, time: 2.2 },
-      spottedFlash: 0,
-      pace: 0,
+export function totalScore(state) {
+  return Math.floor(state.metres) * SCORE.perMetre + state.points;
+}
+
+export function runResult(state) {
+  return {
+    escaped: state.outcome === 'escaped',
+    metres: Math.floor(state.metres),
+    hits: state.stats.hits,
+    score: totalScore(state),
+  };
+}
+
+/** Pip takes a knock from something: shield, stumble or, with no feathers left, a daze. */
+function knock(state, what, sx, sy, severe = true) {
+  const pip = state.pip;
+  const result = hurtPip(pip, severe);
+  if (!result) return 0;
+  const fx = state.fx;
+  if (result === 'shield') {
+    burst(fx, 'shield', sx, sy, 14);
+    floatText(fx, sx, sy - 30, 'SHIELD SAVED YOU!', '#bfe6f6');
+    return EV.BLOCK;
+  }
+  if (result === 'trip') {
+    state.stats.trips += 1;
+    burst(fx, 'dust', pip.x, GROUND_Y - 6, 10);
+    fx.shake = 0.4;
+    floatText(fx, pip.x, pip.y - 84, `${what}! Tripped`, '#ffd2a0');
+    return EV.HIT;
+  }
+  state.stats.hits += 1;
+  burst(fx, 'feather', pip.x, pip.y - 34, 16);
+  fx.shake = 1;
+  fx.flash = 0.6;
+  floatText(fx, pip.x, pip.y - 80, `${what}! -1 feather`, '#ffb4a2');
+  if (pip.lives <= 0) callout(fx, 'DAZED!', 'Hollis is closing in...', '#ff6b4a');
+  return EV.HIT;
+}
+
+function near(state, x, y, label) {
+  state.stats.nearMisses += 1;
+  state.points += SCORE.nearMiss;
+  floatText(state.fx, x, y, `${label} +${SCORE.nearMiss}`, '#ffe08a');
+  return EV.NEAR;
+}
+
+function caught(state) {
+  state.outcome = 'caught';
+  state.overT = 0;
+  state.pip.lives = 0;
+  state.pip.hidden = false;
+  state.hollis.mode = 'grab';
+  state.hollis.gap = 0.3;
+  callout(state.fx, 'CAUGHT!', 'Farmer Hollis has you by the drumstick', '#ff5a3c');
+  return EV.OVER;
+}
+
+/** Hiding: duck inside cover to vanish; let go to come out. */
+function updateHiding(state, controls) {
+  const pip = state.pip;
+  let events = 0;
+  const worldX = state.scroll + pip.x;
+  if (!pip.hidden && controls.duck && pip.onGround) {
+    const cover = state.hazards.find((h) => {
+      const span = coverSpan(h);
+      return span && worldX > span.from && worldX < span.to;
     });
-    spawner.fill(state.hazards, 0, state.turkey.lives);
-  }
-
-  function stage() {
-    return STAGES[state.stageIndex];
-  }
-
-  /** A knife at head height (duck under it) or at the feet (jump it); rack knives fly from the right. */
-  function throwKnife(fromX, high, fromRack) {
-    const y = high ? GROUND_Y - 50 : GROUND_Y - 16;
-    if (fromRack) state.knives.push({ x: fromX, y, vx: -FARMER.knifeSpeed * 0.8, targetY: y, spin: 0, fromRack: true, judged: false, high });
-    else state.knives.push({ x: fromX + 30, y: GROUND_Y - 70, vx: FARMER.knifeSpeed, targetY: y, spin: 0, fromRack: false, judged: false, high });
-  }
-
-  function finish(outcome) {
-    state.outcome = outcome;
-    if (outcome === OUTCOME_ESCAPED) state.score += SCORE.escape + state.turkey.lives * 200;
-  }
-
-  function hideSpotUnder(turkey) {
-    const worldX = state.scroll + turkey.x;
-    for (const hazard of state.hazards) {
-      // Each hiding spot works once: the farmer checks it on his way back.
-      if (KINDS[hazard.kind].effect !== EFFECT_HIDE || hazard.used) continue;
-      if (worldX > hazard.x + 10 && worldX < hazard.x + hazard.w - 10) return hazard;
-    }
-    return null;
-  }
-
-  function settleHazards(events) {
-    const turkey = state.turkey;
-    const box = turkeyBox(turkey);
-    const worldBox = { left: box.left + state.scroll, right: box.right + state.scroll, top: box.top, bottom: box.bottom };
-    let inMud = false;
-    for (const hazard of state.hazards) {
-      if (hazard.done) continue;
-      const effect = KINDS[hazard.kind].effect;
-      const hit = overlaps(worldBox, hazardBox(hazard));
-      if (hazard.kind === 'oven') {
-        const flame = ovenFlameBox(hazard, state.time);
-        if (flame && overlaps(worldBox, flame) && hurtTurkey(turkey, true)) {
-          events |= EV_HURT;
-          hurtFx('Singed!', '#ff8a2a');
-        }
-      }
-      if (hazard.kind === 'rack' && !hazard.fired && hazard.x - state.scroll - turkey.x < RACK_RANGE && hazard.x - state.scroll > turkey.x) {
-        hazard.fired = true;
-        throwKnife(hazard.x - state.scroll, random.chance(0.5), true);
-        events |= EV_THROW;
-      }
-      if (!hit) {
-        if (!hazard.passed && hazard.x + hazard.w < worldBox.left && (effect === EFFECT_TRIP || effect === EFFECT_HURT)) {
-          hazard.passed = true;
-        }
-        continue;
-      }
-      if (effect === EFFECT_SLOW) inMud = true;
-      else if (effect === EFFECT_PICKUP) {
-        hazard.done = true;
-        if (hazard.kind === 'feather') {
-          turkey.lives = Math.min(TURKEY.lives, turkey.lives + 1);
-          popText(state.effects, turkey.x, turkey.y - 90, '+1 feather', '#fff4dc');
-          events |= EV_FEATHER;
-        } else {
-          state.corn += 1;
-          state.score += SCORE.corn;
-          popText(state.effects, turkey.x, turkey.y - 80, `+${SCORE.corn}`, '#f2b33d');
-          events |= EV_CORN;
-        }
-      } else if (effect === EFFECT_TRIP) {
-        if (hurtTurkey(turkey, false)) {
-          events |= EV_TRIP;
-          hazard.done = hazard.kind !== 'laundry' && hazard.kind !== 'shelf';
-          hurtFx('Oof!', '#fff4dc');
-        }
-      } else if (effect === EFFECT_HURT) {
-        if (hurtTurkey(turkey, true)) {
-          events |= EV_HURT;
-          hurtFx(hazard.kind === 'oven' ? 'Too hot!' : 'Scalded!', '#ff8a2a');
-        }
-      }
-    }
-    state.inMud = inMud;
-    return events;
-  }
-
-  function hurtFx(text, colour) {
-    const turkey = state.turkey;
-    state.shake = 0.3;
-    burst(state.effects, turkey.x, turkey.y - 30, 12, 'feather');
-    popText(state.effects, turkey.x, turkey.y - 96, text, colour);
-  }
-
-  function stepKnives(dt, events) {
-    const turkey = state.turkey;
-    const box = turkeyBox(turkey);
-    for (const knife of state.knives) {
-      knife.x += knife.vx * dt;
-      // A thrown knife drops quickly to its aimed height (head or feet), then flies flat.
-      if (!knife.fromRack) knife.y += (knife.targetY - knife.y) * Math.min(1, dt * 7);
-      knife.spin += dt * 18;
-      const kb = { left: knife.x - 18, right: knife.x + 18, top: knife.y - 6, bottom: knife.y + 6 };
-      if (!turkey.hidden && overlaps(kb, box)) {
-        if (hurtTurkey(turkey, true)) {
-          events |= EV_HURT;
-          hurtFx('Nicked!', '#cfd6dd');
-        }
-        knife.dead = true;
-      } else if (!knife.judged && ((knife.vx > 0 && knife.x > box.right) || (knife.vx < 0 && knife.x < box.left))) {
-        knife.judged = true;
-        if (!turkey.hidden && Math.abs(knife.y - (box.top + box.bottom) / 2) < 60) {
-          state.nearMisses += 1;
-          state.score += SCORE.nearMiss;
-          popText(state.effects, turkey.x, turkey.y - 100, 'Close shave! +15', '#f2b33d');
-          events |= EV_NEARMISS;
-        }
-      }
-      if (knife.x < -60 || knife.x > VIEW.width + 60) knife.dead = true;
-    }
-    state.knives = state.knives.filter((knife) => !knife.dead);
-    return events;
-  }
-
-  /** One fixed step. controls: { lean, duck, actions: { jump, dash, hide } }. Returns EV_* bits. */
-  function step(dt, controls) {
-    if (state.outcome) {
-      stepEffects(state.effects, dt);
-      return 0;
-    }
-    let events = 0;
-    const turkey = state.turkey;
-    const farmer = state.farmer;
-    state.time += dt;
-    state.shake = Math.max(0, state.shake - dt);
-    state.spottedFlash = Math.max(0, state.spottedFlash - dt);
-    if (state.banner.time > 0) state.banner.time -= dt;
-
-    if (controls.jump) {
-      if (turkey.hidden) {
-        turkey.hidden = false;
-        const result = endSearch(farmer, turkey.x);
-        if (result === 'shaken') {
-          state.shakeOffs += 1;
-          state.score += SCORE.shakeOff;
-          popText(state.effects, turkey.x, turkey.y - 110, 'Shook him off! +150', '#f2b33d');
-          events |= EV_SHAKEOFF;
-        } else {
-          state.spottedFlash = 1.2;
-          popText(state.effects, turkey.x, turkey.y - 110, 'SPOTTED!', '#ff5a4a');
-          events |= EV_SPOTTED;
+    if (cover) {
+      const h = state.hollis;
+      const tooClose = h.mode !== 'lost' && h.mode !== 'distracted' && h.gap < HOLLIS.noHideGap;
+      if (tooClose) {
+        if (state.tooClose !== cover.id) {
+          state.tooClose = cover.id;
+          floatText(state.fx, pip.x, pip.y - 90, 'He saw you dive in!', '#ffb4a2');
         }
       } else {
-        const did = tryJump(turkey);
-        if (did === 'jump') events |= EV_JUMP;
-        if (did === 'flap') {
-          events |= EV_FLAP;
-          burst(state.effects, turkey.x - 20, turkey.y - 30, 5, 'feather');
+        pip.hidden = true;
+        pip.coverId = cover.id;
+        pip.dashT = 0;
+        state.coverQuality = coverSpan(cover).quality;
+        beginSearch(state);
+        if (state.hollis.mode === 'search') {
+          // Only a hide that sends him hunting with the lantern earns the points.
+          state.stats.hides += 1;
+          state.points += SCORE.hide;
+          floatText(state.fx, pip.x, pip.y - 90, `HIDDEN +${SCORE.hide}`, '#d6f5a8');
+        }
+        events |= EV.HIDE;
+      }
+    }
+  } else if (pip.hidden && !controls.duck) {
+    pip.hidden = false;
+    pip.coverId = -1;
+    if (endSearch(state, state.rng)) events |= shakeOff(state);
+  }
+  state.fidget = pip.hidden && (controls.left || controls.right || controls.jump);
+  return events;
+}
+
+function shakeOff(state) {
+  state.stats.shakeOffs += 1;
+  state.points += SCORE.shakeOff;
+  callout(state.fx, 'SHOOK HIM OFF!', `+${SCORE.shakeOff}  Hollis lost your trail`, '#f4d35e');
+  return EV.SHAKE;
+}
+
+function tossBait(state) {
+  const pip = state.pip;
+  state.bait -= 1;
+  state.stats.baitsUsed += 1;
+  state.baits.push({ x: pip.x - 6, y: pip.y - 44, vx: -BAIT.tossSpeed, vy: -BAIT.tossLift, landed: false, t: 0 });
+  return EV.BAIT;
+}
+
+function stepBaits(state, dt) {
+  let events = 0;
+  for (const b of state.baits) {
+    if (!b.landed) {
+      b.x += b.vx * dt;
+      b.vy += 1500 * dt;
+      b.y += b.vy * dt;
+      if (b.y >= GROUND_Y - 6) {
+        b.y = GROUND_Y - 6;
+        b.landed = true;
+        burst(state.fx, 'corn', b.x, b.y, 8);
+        const wasSearching = state.hollis.mode === 'search';
+        const lured = lureCrew(state, b.x, state.rng);
+        if (lured) {
+          state.points += SCORE.bait * lured;
+          floatText(state.fx, Math.max(60, b.x), b.y - 50, `CORN BAIT! +${SCORE.bait * lured}`, '#f9d55a');
+          if (wasSearching) events |= shakeOff(state);
         }
       }
+    } else {
+      b.x -= state.speed * dt;
+      b.t += dt;
     }
-    if (controls.dash && tryDash(turkey)) {
-      events |= EV_DASH;
-      popText(state.effects, turkey.x, turkey.y - 90, 'GOBBLE DASH!', '#fff4dc');
-    }
-    if (controls.hide && !turkey.hidden && turkey.onGround && farmer.mode !== GRAB) {
-      const spot = hideSpotUnder(turkey);
-      if (spot) {
-        turkey.hidden = true;
-        turkey.hideSpot = spot;
-        spot.used = true;
-        turkey.x = spot.x - state.scroll + spot.w / 2;
-        state.knives = [];
-        startSearch(farmer, turkey.x);
-        events |= EV_HIDE;
+  }
+  state.baits = state.baits.filter((b) => b.x > -60 && b.t < 5);
+  return events;
+}
+
+function stepKnives(state, dt) {
+  const pip = state.pip;
+  let events = 0;
+  const box = pipBox(pip);
+  for (const k of state.knives) {
+    k.x += k.vx * dt;
+    k.spin += dt;
+    const kb = { x: k.x - 22, y: k.y - 5, w: 44, h: 10 };
+    if (!k.done && !pip.hidden && overlap(kb, box)) {
+      k.done = true;
+      events |= knock(state, 'Carving knife', pip.x, pip.y - 40);
+    } else if (!k.passed && k.x - 22 > pip.x + 20) {
+      k.passed = true;
+      if (!k.done) {
+        state.stats.knivesDodged += 1;
+        const clearance = k.high ? box.y - (k.y + 5) : k.y - 5 - (box.y + box.h);
+        if (Math.abs(clearance) < 22) events |= near(state, pip.x, pip.y - 90, 'Close shave!');
       }
     }
+  }
+  state.knives = state.knives.filter((k) => !k.done && k.x < 1100);
+  return events;
+}
 
-    stepTurkey(turkey, dt, turkey.hidden ? 0 : controls.lean, controls.duck);
-    const current = stage();
-    state.pace = current.speed * paceShare(turkey, controls.lean, state.inMud);
-    state.scroll += state.pace * dt;
-    state.metres = state.scroll / PX_PER_METRE;
-    if (turkey.hidden && turkey.hideSpot) turkey.x = turkey.hideSpot.x - state.scroll + turkey.hideSpot.w / 2;
-
-    const nextStage = stageAt(state.metres);
-    if (nextStage !== state.stageIndex) {
-      state.stageIndex = nextStage;
-      state.banner = { text: STAGES[nextStage].name, time: 2.4 };
-      events |= EV_STAGE;
+function stepPins(state, dt) {
+  const pip = state.pip;
+  let events = 0;
+  const box = pipBox(pip);
+  for (const p of state.pins) {
+    p.x += p.vx * dt;
+    p.vy += MARGE.pinGravity * dt;
+    p.y += p.vy * dt;
+    p.spin += dt * 9;
+    if (!pip.hidden && overlap({ x: p.x - 18, y: p.y - 6, w: 36, h: 12 }, box)) {
+      p.done = true;
+      events |= knock(state, 'Rolling pin', pip.x, pip.y - 40);
     }
-
-    const did = stepFarmer(farmer, dt, current, turkey, state.pace, random);
-    if (did === 'throw') {
-      throwKnife(farmerScreenX(farmer, turkey.x), farmer.throwHigh, false);
-      events |= EV_THROW;
-    } else if (did === 'lunge') events |= EV_LUNGE;
-    else if (did === 'found') {
-      // He saw where the turkey went: he drags it out by the tail feathers.
-      turkey.hidden = false;
-      farmer.mode = CHASE;
-      farmer.gap = 2.4;
-      farmer.anger = 2.5;
-      state.spottedFlash = 1.2;
-      popText(state.effects, turkey.x, turkey.y - 110, 'FOUND YOU!', '#ff5a4a');
-      if (hurtTurkey(turkey, true)) events |= EV_HURT;
-      events |= EV_SPOTTED;
-    } else if (did === 'grab') {
-      finish(OUTCOME_CAUGHT);
-      return events | EV_OVER;
+    if (p.y > GROUND_Y - 4) {
+      p.done = true;
+      burst(state.fx, 'dust', p.x, GROUND_Y - 4, 6);
     }
+  }
+  state.pins = state.pins.filter((p) => !p.done && p.x > -60);
+  return events;
+}
 
-    if (!turkey.hidden) events = settleHazards(events);
-    events = stepKnives(dt, events);
-    if (turkey.lives <= 0) {
-      finish(OUTCOME_ROASTED);
-      return events | EV_OVER;
+function stepHazards(state, dt) {
+  const pip = state.pip;
+  let events = 0;
+  const box = pipBox(pip);
+  const wbox = { ...box, x: box.x + state.scroll };
+  pip.mud = false;
+  for (const h of state.hazards) {
+    moveHazard(h, dt);
+    const rule = hazardRule(h.kind);
+    const inX = wbox.x < h.x + h.w && wbox.x + wbox.w > h.x;
+    if (isSlow(h) && inX && pip.onGround && !pip.hidden) pip.mud = true;
+    if (rule.type === 'thrower' && !h.thrown && !pip.hidden) {
+      const sx = h.x - state.scroll + 40;
+      const dx = sx - pip.x;
+      if (dx < MARGE.throwRange && dx > 120) {
+        h.thrown = true;
+        const t = dx / MARGE.pinSpeed;
+        const targetY = pip.y - 70; // over Pip's head, dropping through it: ducking slips under
+        const fromY = GROUND_Y - 120;
+        state.pins.push({ x: sx, y: fromY, vx: -MARGE.pinSpeed, vy: (targetY - fromY) / t - (MARGE.pinGravity / 2) * t, spin: 0 });
+      }
     }
-
-    if (state.metres >= ESCAPE_METRES) {
-      finish(OUTCOME_ESCAPED);
-      return events | EV_OVER;
+    if (!pip.hidden && inX) {
+      const boxes = dangerBoxes(h, state.time);
+      if (boxes.some((b) => overlap(b, wbox))) {
+        if (!h.hit) {
+          h.hit = true;
+          // Flames and steam cost a feather; bumping into the farm's clutter only trips Pip up.
+          const burning = (rule.type === 'oven' || rule.type === 'pot') && heatState(h, state.time) === 'burn';
+          const label = burning && rule.type === 'oven' ? 'Oven blast' : burning ? 'Scalded' : rule.label;
+          events |= knock(state, label, pip.x, pip.y - 40, burning);
+        }
+      } else if (boxes.length) {
+        // How close Pip came, for close-shave points as the obstacle goes by.
+        const top = Math.min(...boxes.map((b) => b.y));
+        const clear = rule.type === 'duck' ? boxes[0].y + boxes[0].h - wbox.y : top - (wbox.y + wbox.h);
+        h.minClear = Math.min(h.minClear ?? Infinity, clear);
+        if (rule.type === 'oven' && heatState(h, state.time) === 'burn') h.roared = true;
+      }
     }
+    if (!h.passed && h.x + h.w < wbox.x) {
+      h.passed = true;
+      if (rule.type === 'oven') state.stats.ovensPassed += 1;
+      if (!h.hit && h.minClear !== undefined && h.minClear < 14) events |= near(state, pip.x, pip.y - 96, 'Close shave!');
+      else if (!h.hit && h.roared) events |= near(state, pip.x, pip.y - 96, 'Through the fire!');
+    }
+  }
+  return events;
+}
 
-    state.hazards = state.hazards.filter((hazard) => hazard.x + hazard.w > state.scroll - 200 && !(hazard.done && KINDS[hazard.kind].effect === EFFECT_PICKUP));
-    spawner.fill(state.hazards, state.scroll, turkey.lives);
-    stepEffects(state.effects, dt);
-    return events;
+function stepPickups(state) {
+  const pip = state.pip;
+  if (pip.hidden) return 0;
+  let events = 0;
+  const px = state.scroll + pip.x;
+  const py = pip.y - 30;
+  for (const p of state.pickups) {
+    if (p.taken) continue;
+    const reach = p.kind === 'corn' ? 34 : 40;
+    if (Math.abs(p.x - px) < reach && Math.abs(p.y - py) < reach + 10) {
+      p.taken = true;
+      const text = applyPickup(state, p);
+      const sx = p.x - state.scroll;
+      burst(state.fx, p.kind === 'corn' ? 'corn' : p.kind === 'smoke' ? 'smoke' : 'spark', sx, p.y, p.kind === 'corn' ? 5 : 16);
+      floatText(state.fx, sx, p.y - 24, text, p.kind === 'corn' ? '#f9d55a' : '#ffffff');
+      events |= p.kind === 'corn' ? EV.CORN : EV.POWER;
+      if (p.kind !== 'corn') callout(state.fx, text, '', '#fff3d6');
+    }
+  }
+  return events;
+}
+
+/** One fixed step of the whole run. Returns event bits for sound. */
+export function stepState(state, controls, dt = STEP) {
+  const fx = state.fx;
+  const pip = state.pip;
+  if (state.outcome) {
+    state.overT += dt;
+    state.time += dt;
+    if (state.outcome === 'escaped') {
+      pip.x += 300 * dt;
+      pip.stride += dt * 14;
+      state.speed = 120;
+      state.scroll += state.speed * dt;
+    }
+    stepFx(fx, dt, 0);
+    return 0;
+  }
+  state.time += dt;
+  let events = stepPip(pip, controls, dt);
+  events |= updateHiding(state, controls);
+  if (controls.bait && state.bait > 0) events |= tossBait(state);
+
+  const stage = STAGES[state.stageIndex];
+  let speed = pip.hidden ? 0 : stage.speed * pipPace(pip);
+  if (pip.lives <= 0) speed *= 0.35;
+  state.speed = speed;
+  state.scroll += speed * dt;
+  state.metres = state.scroll / PX_PER_METRE;
+
+  const index = stageIndexAt(state.metres);
+  if (index !== state.stageIndex) {
+    state.stageIndex = index;
+    state.banner = { index, t: 2.6 };
+    events |= EV.STAGE;
+    // Reaching a new stage is a checkpoint: a lost feather grows back.
+    if (pip.lives > 0 && pip.lives < 3) {
+      pip.lives += 1;
+      floatText(fx, pip.x, pip.y - 110, '+1 FEATHER: stage reached', '#d6f5a8');
+    }
+  }
+  state.banner.t = Math.max(0, state.banner.t - dt);
+
+  const before = state.hollis.mode;
+  events |= stepHollis(state, STAGES[state.stageIndex], speed, dt, state.rng);
+  if (events & EV.SPOTTED) {
+    callout(fx, 'SPOTTED!', 'Run for it!', '#ff5a3c');
+    fx.shake = 0.6;
+  }
+  if (events & EV.SHAKE && before === 'search') events |= shakeOff(state);
+  if (state.hollis.mode === 'grab') {
+    if (pip.lives <= 0) return events | caught(state);
+    if (pip.invuln > 0) hollisTumbles(state, state.rng);
+    else {
+      events |= knock(state, 'Grabbed', pip.x, pip.y - 40);
+      if (pip.lives <= 0) return events | caught(state);
+      hollisTumbles(state, state.rng);
+    }
   }
 
-  /** Starts the run further along the route (the practice menu and the screenshot scenes use it). */
-  function warp(metres) {
-    reset();
-    state.scroll = metres * PX_PER_METRE;
-    state.metres = metres;
-    state.stageIndex = stageAt(metres);
-    state.banner = { text: STAGES[state.stageIndex].name, time: 2.2 };
-    state.hazards = [];
-    spawner.reset(state.scroll);
-    spawner.fill(state.hazards, state.scroll, state.turkey.lives);
+  events |= stepBiscuit(state, STAGES[state.stageIndex], speed, dt, state.rng);
+  const dogBox = biscuitBox(state);
+  if (dogBox && !pip.hidden) {
+    if (overlap(dogBox, pipBox(pip))) {
+      if (!state.biscuit.bit) {
+        state.biscuit.bit = true;
+        events |= knock(state, 'Biscuit nipped you', pip.x, pip.y - 30, false);
+      }
+    } else if (!state.biscuit.hopped && !pip.onGround && Math.abs(state.biscuit.x - pip.x) < 20) {
+      state.biscuit.hopped = true;
+      events |= near(state, pip.x, pip.y - 90, 'Hopped Biscuit!');
+    }
+  }
+  if (state.biscuit.mode === 'warn') {
+    state.biscuit.bit = false;
+    state.biscuit.hopped = false;
   }
 
-  /** Swaps in a new random source (a new course) and starts over. */
-  function replace(nextRandom) {
-    random = nextRandom;
-    spawner = createSpawner(random);
-    reset();
-  }
+  extendCourse(state, state.rng);
+  events |= stepHazards(state, dt);
+  events |= stepPickups(state);
+  events |= stepKnives(state, dt);
+  events |= stepPins(state, dt);
+  events |= stepBaits(state, dt);
+  if (pip.dashT > 0 && pip.onGround && state.fx.rng.chance(0.4)) burst(fx, 'dust', pip.x - 22, GROUND_Y - 4, 1);
 
-  reset();
-  return {
-    state,
-    reset,
-    warp,
-    replace,
-    step,
-    total() {
-      return totalScore(state);
-    },
-    isSearching() {
-      return state.farmer.mode === SEARCH || state.farmer.mode === LOST;
-    },
-  };
+  if (state.metres >= ESCAPE_METRES) {
+    state.outcome = 'escaped';
+    state.overT = 0;
+    state.points += SCORE.escape + pip.lives * SCORE.perFeather;
+    callout(fx, 'ESCAPED!', 'Pip is free in the woods', '#f4d35e');
+    events |= EV.OVER;
+  }
+  stepFx(fx, dt, speed * dt);
+  pruneCourse(state);
+  stepCamera(state, dt);
+  return events;
+}
+
+/** The chase cam: punches in a little while the danger is close, and eases back out after. */
+function stepCamera(state, dt) {
+  const h = state.hollis;
+  const tense = (h.gap < 10 && h.mode !== 'lost') || state.knives.length > 0 || state.pins.length > 0 || h.mode === 'search';
+  const target = tense ? 1.16 : 1;
+  state.cam.zoom += (target - state.cam.zoom) * Math.min(1, dt * 2.2);
+}
+
+/** Maps a point of the unzoomed scene to where the chase cam shows it. */
+export const CAM_FOCUS = { x: 470, y: GROUND_Y + 54 };
+export function camPoint(state, x, y) {
+  const z = state.cam.zoom;
+  return { x: CAM_FOCUS.x + (x - CAM_FOCUS.x) * z, y: CAM_FOCUS.y + (y - CAM_FOCUS.y) * z };
+}
+
+/** Jumps a fresh run forward to `metres` (for practice of the later stages and the screenshot scenes). */
+export function warpState(state, metres) {
+  state.scroll = metres * PX_PER_METRE;
+  state.metres = metres;
+  state.stageIndex = stageIndexAt(metres);
+  state.banner = { index: state.stageIndex, t: 2.6 };
+  state.hazards = [];
+  state.pickups = [];
+  state.course.nextX = state.scroll + 760;
+  state.course.nextPowerX = state.scroll + 1400;
+}
+
+export function hollisX(state) {
+  return hollisScreenX(state);
 }

@@ -1,192 +1,200 @@
-// Boot and the game loop: reads input each frame, advances the world in fixed 1/60 s steps, plays
-// sounds for what happened, and moves between the title, play, pause and end screens.
-//
-// ?seed=N fixes the course. ?shot=title|farm|kitchen|end stages that scene for a screenshot
-// instead of running the loop and sets window.__shotReady once it is painted.
-import { BEST_KEY, STEP } from './config.js';
-import { createRandom } from './random.js';
-import { createWorld, EV_CORN, EV_DASH, EV_FLAP, EV_HIDE, EV_HURT, EV_JUMP, EV_NEARMISS, EV_OVER, EV_SHAKEOFF, EV_SPOTTED, EV_STAGE, EV_THROW, EV_TRIP, EV_FEATHER, EV_LUNGE, OUTCOME_ESCAPED } from './world.js';
-import { ACT_CONFIRM, ACT_DASH, ACT_HIDE, ACT_JUMP, ACT_MUTE, ACT_PAUSE, createInput } from './input.js';
-import { createRenderer, SCREEN_OVER, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_TITLE } from './render/renderer.js';
+// Boots Gobble Getaway: sizes the canvas, runs the fixed-step loop, moves between the title, the run,
+// the pause card and the end screen, keeps the best score and medals, and stages screenshot scenes.
+import { SAVE_KEY, STEP, VIEW } from './config.js';
 import { createAudio } from './audio.js';
-import { stageShot } from './shots.js';
-
-const MAX_FRAME = 0.25;
-
-const params = new URLSearchParams(window.location.search);
-const shot = params.get('shot');
-const seedParam = Number.parseInt(params.get('seed') ?? '', 10);
-const fixedSeed = Number.isInteger(seedParam) ? seedParam : null;
+import { createInput } from './input.js';
+import { freshSeed } from './random.js';
+import { createState, stepState, totalScore, EV } from './world.js';
+import { goalsMet, pickGoals } from './goals.js';
+import { drawScene } from './render/renderer.js';
+import { drawHud } from './render/hud.js';
+import { drawEnd, drawPause, drawTitle, inButton } from './render/screens.js';
+import { stageShot, tallyOf } from './shots.js';
 
 const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
 const status = document.getElementById('status');
-const renderer = createRenderer(canvas);
+let scale = 1;
+let offX = 0;
+let offY = 0;
 
-function newSeed() {
-  return fixedSeed ?? Math.floor(Math.random() * 4294967296);
+function resize() {
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = Math.round(window.innerWidth * dpr);
+  canvas.height = Math.round(window.innerHeight * dpr);
+  scale = Math.min(canvas.width / VIEW.width, canvas.height / VIEW.height);
+  offX = (canvas.width - VIEW.width * scale) / 2;
+  offY = (canvas.height - VIEW.height * scale) / 2;
+}
+window.addEventListener('resize', resize);
+resize();
+
+function toLogical(clientX, clientY) {
+  const dpr = window.devicePixelRatio || 1;
+  return { x: (clientX * dpr - offX) / scale, y: (clientY * dpr - offY) / scale };
 }
 
-function readBest() {
+function loadSave() {
   try {
-    return Number.parseInt(window.localStorage.getItem(BEST_KEY) ?? '0', 10) || 0;
+    return { best: 0, bestGrade: '', runs: 0, medals: 0, ...JSON.parse(localStorage.getItem(SAVE_KEY) ?? '{}') };
   } catch {
-    return 0;
+    return { best: 0, bestGrade: '', runs: 0, medals: 0 };
   }
 }
-
-function saveBest(value) {
+function storeSave() {
   try {
-    window.localStorage.setItem(BEST_KEY, String(value));
+    localStorage.setItem(SAVE_KEY, JSON.stringify(save));
   } catch {
-    // Storage may be off (a private window): the best score then lasts this visit.
+    // Private windows may refuse storage; the game plays on without a saved best.
   }
 }
 
-function inside(point, b) {
-  return point.x >= b.x && point.x <= b.x + b.w && point.y >= b.y && point.y <= b.y + b.h;
+const save = loadSave();
+const audio = createAudio();
+const input = createInput(canvas, toLogical);
+let screen = 'title';
+let state = null;
+let goals = pickGoals(save.runs);
+let tally = null;
+let screenTime = 0;
+
+function say(text) {
+  status.textContent = text;
 }
 
-const SOUND_FOR = [
-  [EV_JUMP, 'gobble'],
-  [EV_FLAP, 'flap'],
-  [EV_TRIP, 'trip'],
-  [EV_HURT, 'hurt'],
-  [EV_CORN, 'corn'],
-  [EV_FEATHER, 'shake'],
-  [EV_THROW, 'throw'],
-  [EV_HIDE, 'hide'],
-  [EV_SPOTTED, 'spotted'],
-  [EV_SHAKEOFF, 'shake'],
-  [EV_DASH, 'dash'],
-  [EV_STAGE, 'stage'],
-  [EV_NEARMISS, 'corn'],
-  [EV_LUNGE, 'spotted'],
-];
+function startRun() {
+  state = createState(freshSeed());
+  goals = pickGoals(save.runs);
+  screen = 'play';
+  screenTime = 0;
+  input.clear();
+  audio.music(true, 0);
+  say('Run! Farmer Hollis is right behind you.');
+}
 
-function runShot(name) {
-  const scene = stageShot(name, createWorld(createRandom(fixedSeed ?? 1)), fixedSeed ?? 1);
-  let painted = 0;
-  function paint() {
-    renderer.draw(scene.world, scene.screen, scene.view);
-    painted += 1;
-    if (painted < 2) requestAnimationFrame(paint);
-    else window.__shotReady = true;
+function finishRun() {
+  tally = tallyOf(state, goals, save.best);
+  save.runs += 1;
+  save.medals += tally.goals.filter((g) => g.done).length;
+  if (tally.newBest) save.best = tally.score;
+  const order = 'SABCDE';
+  if (!save.bestGrade || order.indexOf(tally.grade.mark) < order.indexOf(save.bestGrade)) save.bestGrade = tally.grade.mark;
+  storeSave();
+  screen = 'over';
+  screenTime = 0;
+  audio.music(false);
+  say(`${tally.outcome === 'escaped' ? 'Escaped' : 'Caught'}! Score ${tally.score}, grade ${tally.grade.mark}. Press R to run again.`);
+}
+
+function titleView() {
+  return {
+    time: screenTime,
+    best: save.best,
+    bestGrade: save.bestGrade,
+    runs: save.runs,
+    medals: save.medals,
+    goals: goalsMet(goals, { hides: 0, shakeOffs: 0, dogBaited: 0, knivesDodged: 0, corn: 0, ovensPassed: 0, powerups: 0, nearMisses: 0, hits: 0 }, { metres: 0, escaped: false }),
+    hot: inButton('play', input.pointer) ? 'play' : null,
+  };
+}
+
+function update(dt) {
+  screenTime += dt;
+  if (input.take('mute')) audio.toggleMute();
+  if (screen === 'title') {
+    const click = input.takeClick();
+    if (input.take('confirm') || input.take('jump') || (click && inButton('play', click))) {
+      audio.unlock();
+      startRun();
+    }
+    return;
   }
-  requestAnimationFrame(paint);
+  if (screen === 'pause') {
+    if (input.take('pause') || input.take('confirm')) screen = 'play';
+    if (input.take('restart')) startRun();
+    input.takeClick();
+    return;
+  }
+  if (screen === 'over') {
+    const click = input.takeClick();
+    if (screenTime > 0.5 && (input.take('restart') || input.take('confirm') || (click && inButton('again', click)))) startRun();
+    else if (click && inButton('title', click)) {
+      screen = 'title';
+      screenTime = 0;
+      goals = pickGoals(save.runs);
+    }
+    input.take('jump');
+    return;
+  }
+  // Playing.
+  if (input.take('pause')) {
+    screen = 'pause';
+    return;
+  }
+  if (input.take('restart')) {
+    startRun();
+    return;
+  }
+  input.takeClick();
+  const before = state.stageIndex;
+  const events = stepState(state, input.controls(), dt);
+  audio.play(events, state.outcome);
+  if (state.stageIndex !== before) {
+    audio.music(true, state.stageIndex);
+    say(`Stage ${state.stageIndex + 1}`);
+  }
+  if (events & EV.SPOTTED) say('Spotted! Run!');
+  if (state.outcome && state.overT > 1.1) finishRun();
 }
 
-function runGame() {
-  let world = createWorld(createRandom(newSeed()));
-  const input = createInput(canvas, renderer.toLogical);
-  const audio = createAudio();
-  let screen = SCREEN_TITLE;
-  let best = readBest();
-  let tally = null;
-  let buttons = [];
-  let accumulator = 0;
+function render() {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = '#1a110c';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.setTransform(scale, 0, 0, scale, offX, offY);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, VIEW.width, VIEW.height);
+  ctx.clip();
+  if (screen === 'title') drawTitle(ctx, titleView());
+  else {
+    drawScene(ctx, state);
+    if (screen === 'play' || screen === 'pause') drawHud(ctx, state, totalScore(state), Math.max(save.best, totalScore(state)));
+    if (screen === 'pause') drawPause(ctx);
+    if (screen === 'over') drawEnd(ctx, { tally, time: screenTime, hot: inButton('again', input.pointer) ? 'again' : inButton('title', input.pointer) ? 'title' : null });
+  }
+  ctx.restore();
+}
+
+/** ?shot=chase|title|stealth|end draws one staged frame for the screenshots and stops. */
+function renderShot(name, seed) {
+  const shot = stageShot(name, seed);
+  ctx.setTransform(scale, 0, 0, scale, offX, offY);
+  if (shot.screen === 'title') drawTitle(ctx, shot.view);
+  else {
+    drawScene(ctx, shot.state);
+    if (shot.screen === 'play') drawHud(ctx, shot.state, totalScore(shot.state), shot.view.best);
+    else drawEnd(ctx, shot.view);
+  }
+  window.__shotReady = true;
+}
+
+const params = new URLSearchParams(location.search);
+if (params.has('shot')) renderShot(params.get('shot'), Number(params.get('seed') ?? 1));
+else {
   let last = performance.now();
-  let clock = 0;
-
-  function announce(message) {
-    status.textContent = message;
-  }
-
-  function startRun() {
-    world = createWorld(createRandom(newSeed()));
-    accumulator = 0;
-    screen = SCREEN_PLAY;
-    audio.setMusic(true, 0);
-    announce('Run! Farmer Hollis is right behind you.');
-  }
-
-  function endRun() {
-    const state = world.state;
-    const score = world.total();
-    const newBest = score > best;
-    if (newBest) {
-      best = score;
-      saveBest(best);
-    }
-    tally = { metres: Math.floor(state.metres), corn: state.corn, nearMisses: state.nearMisses, shakeOffs: state.shakeOffs, score, best, newBest };
-    screen = SCREEN_OVER;
-    audio.setMusic(false);
-    const escaped = state.outcome === OUTCOME_ESCAPED;
-    audio.play(escaped ? 'escaped' : 'caught');
-    announce(escaped ? `Escaped! Score ${score}.` : `Caught after ${tally.metres} metres. Score ${score}. Press R to run again.`);
-  }
-
-  function press(label) {
-    if (label.includes('RUN')) startRun();
-    else if (label === 'TITLE') screen = SCREEN_TITLE;
-    else if (label === 'KEEP RUNNING') screen = SCREEN_PLAY;
-  }
-
-  function handleInput() {
-    const actions = input.takeActions();
-    const clicks = input.takeClicks();
-    if (actions || clicks.length) audio.wake();
-    if (actions & ACT_MUTE) audio.toggleMute();
-    let jump = (actions & ACT_JUMP) !== 0;
-    for (const point of clicks) {
-      const hit = buttons.find((b) => inside(point, b));
-      if (hit) {
-        press(hit.label);
-        return null;
-      }
-      jump = true;
-    }
-    if (screen === SCREEN_TITLE || screen === SCREEN_OVER) {
-      if (actions & ACT_CONFIRM || (screen === SCREEN_TITLE && jump)) startRun();
-      return null;
-    }
-    if (screen === SCREEN_PAUSED) {
-      if (actions & (ACT_PAUSE | ACT_CONFIRM)) screen = SCREEN_PLAY;
-      return null;
-    }
-    if (actions & ACT_PAUSE) {
-      screen = SCREEN_PAUSED;
-      announce('Paused.');
-      return null;
-    }
-    return { jump, dash: (actions & ACT_DASH) !== 0, hide: (actions & ACT_HIDE) !== 0 };
-  }
-
-  function frame(now) {
-    requestAnimationFrame(frame);
-    const elapsed = Math.min((now - last) / 1000, MAX_FRAME);
+  let acc = 0;
+  const frame = (now) => {
+    acc += Math.min(0.1, (now - last) / 1000);
     last = now;
-    clock += elapsed;
-    let pressed = handleInput();
-    if (screen === SCREEN_PLAY) {
-      accumulator += elapsed;
-      while (accumulator >= STEP && screen === SCREEN_PLAY) {
-        const controls = { lean: input.lean(), duck: input.ducking(), jump: false, dash: false, hide: false, ...(pressed ?? {}) };
-        pressed = null;
-        const events = world.step(STEP, controls);
-        for (const [bit, sound] of SOUND_FOR) if (events & bit) audio.play(sound);
-        if (events & EV_STAGE) {
-          audio.setMusic(true, world.state.stageIndex);
-          announce(world.state.banner.text);
-        }
-        if (events & EV_SPOTTED) announce('Spotted!');
-        if (events & EV_OVER) endRun();
-        accumulator -= STEP;
-      }
-    } else {
-      accumulator = 0;
-      if (screen === SCREEN_OVER) world.step(STEP, {});
+    while (acc >= STEP) {
+      update(STEP);
+      acc -= STEP;
     }
     audio.tick();
-    buttons = renderer.draw(world, screen, { time: clock, best, sound: audio.isOn(), tally });
-  }
-
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden && screen === SCREEN_PLAY) screen = SCREEN_PAUSED;
-  });
-
-  announce('Gobble Getaway. Press Space or click to run.');
+    render();
+    requestAnimationFrame(frame);
+  };
   requestAnimationFrame(frame);
+  say('Gobble Getaway. Press Enter to run.');
 }
-
-if (shot) runShot(shot);
-else runGame();

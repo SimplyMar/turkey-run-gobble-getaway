@@ -1,113 +1,143 @@
-// The screenshot scenes behind ?shot=title|farm|kitchen|end. Each plays the real rules forward from
-// a seeded world with the autopilot at the controls, rates every frame for how much of the chase it
-// shows (the farmer in view, a knife in the air, an oven blasting, a hiding spot) and keeps the best
-// one, so the same seed always gives the same frame.
-import { STEP } from './config.js';
-import { createRandom } from './random.js';
+// The screenshot scenes behind ?shot=chase|title|stealth|end. Each plays the real rules forward from
+// seeded runs with the autopilot at the controls, rates every frame for how much of the game it shows
+// (the farmer in view, a carving knife in the air, an oven roaring, a lantern search) and keeps the best,
+// so the same seed always gives the same picture. Nothing is posed by hand: every frame is a real state.
+import { HOLLIS, STEP } from './config.js';
 import { createAutopilot } from './autopilot.js';
-import { EV_OVER, OUTCOME_CAUGHT, totalScore } from './world.js';
-import { ovenMood } from './hazards.js';
-import { SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE } from './render/renderer.js';
+import { HAZARDS, heatState } from './hazards.js';
+import { hollisScreenX } from './pursuers.js';
+import { createState, runResult, stepState, totalScore, warpState } from './world.js';
+import { goalsMet, gradeRun, pickGoals } from './goals.js';
 
-const TITLE_TIME = 1.18;
-const SHOWN_BEST = 2140;
-
-function visible(state, kind, test = () => true) {
-  return state.hazards.some((h) => h.kind === kind && !h.done && h.x - state.scroll > 380 && h.x - state.scroll < 900 && test(h));
+function onScreen(state, test) {
+  return state.hazards.some((h) => {
+    const sx = h.x - state.scroll;
+    return sx > state.pip.x + 40 && sx < 850 && test(h); // inside what the chase cam shows
+  });
 }
 
-function rateFarm(s) {
-  if (s.turkey.invuln > 0 || s.turkey.lives < 3) return -1;
-  // Best of all: hidden in the hay while the farmer hunts past with his lantern.
-  if (s.turkey.hidden) {
-    if (s.farmer.mode !== 'search') return 0;
-    const lead = s.turkey.x - s.farmer.searchX;
-    return lead > 90 && lead < 260 ? 12 : 6;
-  }
+function messy(state) {
+  return state.fx.bits.some((b) => b.kind === 'feather') || state.fx.callout !== null || state.banner.t > 0 || state.pip.invuln > 0;
+}
+
+function rateChase(s) {
+  if (messy(s) || s.pip.lives < 2) return -1;
+  // Floating score text over Pip muddles the picture.
+  if (s.fx.texts.some((t) => Math.abs(t.x - s.pip.x) < 160)) return -1;
   let score = 0;
-  if (s.knives.length) score += 3;
-  if (s.farmer.mode === 'windup') score += 2;
-  if (s.farmer.gap > 5 && s.farmer.gap < 12) score += 2;
-  if (visible(s, 'haystack')) score += 2;
-  if (visible(s, 'bale') || visible(s, 'laundry') || visible(s, 'fence')) score += 1;
-  if (visible(s, 'corn')) score += 1;
-  if (!s.turkey.onGround) score += 1;
+  const hx = hollisScreenX(s);
+  // Hollis whole in the chase cam's view (it trims the left edge when zoomed in).
+  const inView = hx > 70 + (s.cam.zoom - 1) * 500;
+  if (inView && hx < s.pip.x - 80) score += 4;
+  else if (!inView) score -= 3;
+  if (s.hollis.mode === 'windup' && inView) score += 2;
+  // A carving knife clearly in flight: out of his hand, not yet at Pip.
+  const flying = s.knives.filter((k) => k.x > hx + 100 && k.x < s.pip.x - 20);
+  if (flying.length) score += 6;
+  if (flying.some((k) => k.high)) score += 2;
+  if (s.cam.zoom > 1.12) score += 2;
+  const fullyIn = (h) => h.x - s.scroll + HAZARDS[h.kind].w < 880;
+  if (onScreen(s, (h) => h.kind === 'oven' && heatState(h, s.time) === 'burn' && fullyIn(h))) score += 5;
+  else if (onScreen(s, (h) => h.kind === 'oven')) score += 1;
+  if (onScreen(s, (h) => h.kind === 'marge')) score += 1;
+  if (!s.pip.onGround && s.pip.y < 400) score += 2;
+  if (s.hollis.shout.t > 0 && hx > 40) score += 1;
+  if (s.pickups.some((p) => !p.taken && p.x - s.scroll > s.pip.x && p.x - s.scroll < 900)) score += 1;
   return score;
 }
 
-function rateKitchen(s) {
-  if (s.turkey.invuln > 0 || s.turkey.lives < 2) return -1;
-  let score = 0;
-  if (visible(s, 'oven', (h) => ovenMood(h, s.time) === 'flame')) score += 4;
-  else if (visible(s, 'oven')) score += 1;
-  if (s.knives.length) score += 3;
-  if (s.farmer.gap < 11) score += 2;
-  if (s.farmer.mode === 'windup') score += 1;
-  if (visible(s, 'rack') || visible(s, 'pot') || visible(s, 'shelf')) score += 1;
-  if (!s.turkey.onGround) score += 1;
+function rateStealth(s) {
+  if (!s.pip.hidden || s.hollis.mode !== 'search' || s.fx.callout) return -1;
+  let score = 4;
+  const reach = s.hollis.searchX + HOLLIS.lanternReach;
+  if (s.hollis.searchX > 60 && s.hollis.searchX < s.pip.x - 110) score += 3;
+  if (reach > s.pip.x - 20) score += 2;
+  if (s.detect > 0.2 && s.detect < 0.7) score += 2;
+  if (s.biscuit.mode === 'sniff') score += 2;
+  if (s.hollis.shout.t > 0) score += 1;
   return score;
 }
 
-/** Leftover hit feedback (loose feathers, "Oof!") makes a muddled picture. */
-function aftermath(s) {
-  return s.effects.bits.length > 0 || s.effects.texts.some((t) => !t.text.startsWith('Close') && !t.text.startsWith('+'));
-}
-
-/**
- * Plays up to `seconds` on each of a few seeded courses (from `start` metres) and returns a copy
- * of the best-rated frame of them all.
- */
-function bestFrame(world, seed, start, seconds, rate) {
+/** Plays seeded runs from `metres` for up to `seconds` each and keeps a copy of the best-rated frame. */
+function bestFrame(seed, metres, seconds, rate, pilotOptions, attempts = 16) {
   let best = null;
   let bestScore = -Infinity;
-  for (let attempt = 0; attempt < 12; attempt += 1) {
-    world.replace(createRandom(seed * 1000 + attempt));
-    if (start > 0) world.warp(start);
-    const pilot = createAutopilot(1);
-    for (let i = 0; i < seconds / STEP; i += 1) {
-      const events = world.step(STEP, pilot(world.state));
-      if (events & EV_OVER) break;
-      const score = aftermath(world.state) ? -1 : rate(world.state);
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    const state = createState(seed * 977 + attempt * 131);
+    if (metres > 0) warpState(state, metres);
+    const pilot = createAutopilot({ ...pilotOptions, seed: seed + attempt });
+    for (let i = 0; i < seconds / STEP && !state.outcome; i += 1) {
+      stepState(state, pilot(state));
+      const score = rate(state);
       if (score > bestScore) {
         bestScore = score;
-        best = structuredClone(world.state);
+        // The generators hold closures, which cannot be cloned; drawing never needs them.
+        best = structuredClone({ ...state, rng: null, fx: { ...state.fx, rng: null } });
       }
     }
   }
-  return best ?? structuredClone(world.state);
+  return best;
 }
 
-function frozen(state) {
-  return { state, total: () => totalScore(state) };
-}
-
-/** Stages the named scene; returns the world to draw, its screen and the view it needs. */
-export function stageShot(name, world, seed = 1) {
-  const view = { time: TITLE_TIME, best: SHOWN_BEST, sound: true, tally: null };
-  if (name === 'farm') {
-    const state = bestFrame(world, seed, 0, 30, rateFarm);
-    return { world: frozen(state), screen: SCREEN_PLAY, view };
+/** A whole run from the farmyard gate, played until it ends: the end screen shows its real ledger. */
+function finishedRun(seed) {
+  let fallback = null;
+  for (let attempt = 0; attempt < 30; attempt += 1) {
+    const state = createState(seed * 4243 + attempt * 17);
+    const pilot = createAutopilot({ skill: 1, hide: 0.7, seed: seed + attempt });
+    for (let i = 0; i < 420 / STEP && !state.outcome; i += 1) stepState(state, pilot(state));
+    if (!state.outcome) continue;
+    for (let i = 0; i < 70; i += 1) stepState(state, {});
+    if (state.outcome === 'escaped') return state;
+    if (!fallback || state.metres > fallback.metres) fallback = state;
   }
-  if (name === 'kitchen') {
-    const state = bestFrame(world, seed, 1180, 25, rateKitchen);
-    return { world: frozen(state), screen: SCREEN_PLAY, view };
+  return fallback;
+}
+
+export function tallyOf(state, goals, best) {
+  const result = runResult(state);
+  const score = totalScore(state);
+  const s = state.stats;
+  return {
+    outcome: state.outcome,
+    metres: result.metres,
+    corn: s.corn,
+    nearMisses: s.nearMisses,
+    hides: s.hides,
+    shakeOffs: s.shakeOffs,
+    knives: s.knivesDodged,
+    ovens: s.ovensPassed,
+    dog: s.dogBaited,
+    featherBonus: state.outcome === 'escaped' ? state.pip.lives * 200 : 0,
+    score,
+    best: Math.max(best, score),
+    newBest: score > best,
+    grade: gradeRun(result),
+    goals: goalsMet(goals, s, result),
+  };
+}
+
+/** Stages the named scene; returns what main.js needs to draw it. */
+export function stageShot(name, seed = 1) {
+  const view = { time: 1.15, best: 3420, bestGrade: 'A', runs: 12, medals: 17, hot: null, goals: pickGoals(4).map((g, i) => ({ text: g.text, done: i === 0 })) };
+  if (name === 'chase') {
+    const state = bestFrame(seed, 1372, 20, rateChase, { skill: 1, hide: 0 }, 48);
+    return { screen: 'play', state, view };
+  }
+  if (name === 'stealth') {
+    const state = bestFrame(seed, 905, 22, rateStealth, { skill: 1, hide: 1 });
+    return { screen: 'play', state, view };
   }
   if (name === 'end') {
-    // A hurried player, replayed seed by seed until the farmer grabs one.
-    for (let attempt = 1; attempt <= 40; attempt += 1) {
-      world.replace(createRandom(attempt * 101));
-      world.warp(760);
-      const pilot = createAutopilot(0.45, createRandom(attempt));
-      for (let i = 0; i < 240 / STEP; i += 1) if (world.step(STEP, pilot(world.state)) & EV_OVER) break;
-      if (world.state.outcome === OUTCOME_CAUGHT) break;
-    }
-    for (let i = 0; i < 40; i += 1) world.step(STEP, {});
-    const state = world.state;
-    const score = world.total();
-    view.tally = { metres: Math.floor(state.metres), corn: state.corn, nearMisses: state.nearMisses, shakeOffs: state.shakeOffs, score, best: SHOWN_BEST, newBest: false };
-    view.time = 0.4;
-    return { world, screen: state.outcome ? SCREEN_OVER : SCREEN_PLAY, view };
+    const state = finishedRun(seed);
+    const goals = pickGoals(5);
+    view.tally = tallyOf(state, goals, 3420);
+    view.time = 1;
+    return { screen: 'over', state, view };
   }
-  world.reset();
-  return { world, screen: SCREEN_TITLE, view };
+  return { screen: 'title', state: null, view };
+}
+
+export function hazardCount() {
+  return Object.keys(HAZARDS).length;
 }

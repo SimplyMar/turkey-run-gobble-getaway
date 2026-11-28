@@ -9,7 +9,7 @@
 //   node serve.ts                                   play it at http://localhost:8080
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
-import { copyFileSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier } from './vendor/makefun-game.ts';
@@ -43,10 +43,22 @@ function copyTree(from: string, to: string): number {
   return count;
 }
 
+/** Refuses a screenshot the gate would refuse: a bad name, too many bytes, or not a JPEG or PNG. */
+function checkScreenshot(name: string, bytes: Buffer): void {
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(name)) throw new Error(`screenshot ${name}: name the gate refuses`);
+  if (bytes.length > LIMITS.screenshots.max_bytes) throw new Error(`screenshot ${name}: ${bytes.length} bytes, over ${LIMITS.screenshots.max_bytes}`);
+  const jpeg = bytes[0] === 0xff && bytes[1] === 0xd8;
+  const png = bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
+  if (!jpeg && !png) throw new Error(`screenshot ${name}: not a JPEG or PNG`);
+}
+
 if (!existsSync(join(here, 'game', 'index.html'))) throw new Error('game/index.html is missing: nothing to play');
 mkdirSync(out, { recursive: true });
 const gameFiles = copyTree(join(here, 'game'), join(out, 'game'));
+for (const name of readdirSync(join(here, 'screenshots')).sort()) {
+  if (!name.startsWith('.')) checkScreenshot(name, readFileSync(join(here, 'screenshots', name)));
+}
 const shots = copyTree(join(here, 'screenshots'), join(out, 'screenshots'));
 if (shots < 3 || shots > LIMITS.screenshots.max) throw new Error(`screenshots/ must hold 3 or 4 images, found ${shots}`);
 writeFileSync(join(out, 'dossier.json'), buildDossier(out, LIMITS));
-console.log(`Gobble Getaway handed in: ${gameFiles} game files, ${shots} screenshots, dossier.json`);
+console.log(`Gobble Getaway (Pip vs. the Hollis Farm) handed in: ${gameFiles} game files, ${shots} screenshots, dossier.json`);

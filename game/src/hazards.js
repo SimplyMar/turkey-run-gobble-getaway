@@ -1,70 +1,111 @@
-// What stands in the turkey's path: each kind's size, where its hit box sits, and what touching it
-// does (trip, hurt, slow, hide or pick up). Ovens breathe fire on a cycle; knife racks fire knives.
+// Every obstacle on the run: its size, how it hurts (jump it, duck it, hide in it, wade through it)
+// and, for the live ones, how it moves or times its danger. Positions are world pixels along the run.
 import { GROUND_Y } from './config.js';
 
-export const EFFECT_TRIP = 'trip';
-export const EFFECT_HURT = 'hurt';
-export const EFFECT_SLOW = 'slow';
-export const EFFECT_HIDE = 'hide';
-export const EFFECT_PICKUP = 'pickup';
-export const EFFECT_NONE = 'none';
-
-/** lift: how far the hit box's bottom sits above the ground (overhead things hang high). */
-export const KINDS = {
-  bale: { w: 66, h: 46, lift: 0, effect: EFFECT_TRIP, label: 'hay bale' },
-  fence: { w: 26, h: 68, lift: 0, effect: EFFECT_TRIP, label: 'fence' },
-  mud: { w: 130, h: 10, lift: 0, effect: EFFECT_SLOW, label: 'mud' },
-  laundry: { w: 92, h: 76, lift: 40, effect: EFFECT_TRIP, label: 'washing line' },
-  haystack: { w: 118, h: 92, lift: 0, effect: EFFECT_HIDE, label: 'haystack' },
-  pumpkin: { w: 52, h: 42, lift: 0, effect: EFFECT_TRIP, label: 'pumpkin' },
-  scarecrow: { w: 40, h: 92, lift: 0, effect: EFFECT_TRIP, label: 'scarecrow' },
-  barrel: { w: 70, h: 84, lift: 0, effect: EFFECT_HIDE, label: 'apple barrel' },
-  oven: { w: 92, h: 84, lift: 0, effect: EFFECT_HURT, label: 'oven' },
-  pot: { w: 58, h: 44, lift: 0, effect: EFFECT_HURT, label: 'gravy pot' },
-  rack: { w: 70, h: 30, lift: 150, effect: EFFECT_NONE, label: 'knife rack' },
-  shelf: { w: 100, h: 66, lift: 42, effect: EFFECT_TRIP, label: 'hanging pans' },
-  pantry: { w: 96, h: 120, lift: 0, effect: EFFECT_HIDE, label: 'pantry' },
-  corn: { w: 26, h: 34, lift: 18, effect: EFFECT_PICKUP, label: 'corn' },
-  feather: { w: 30, h: 34, lift: 120, effect: EFFECT_PICKUP, label: 'lucky feather' },
+/**
+ * kind -> rule. `type`:
+ *  block  - a solid thing on the ground: jump over it
+ *  duck   - something at head height: duck under it (it reaches up too high to jump)
+ *  air    - a flyer at a set height: duck or time a jump past it
+ *  cover  - a hiding place: harmless, and holding duck inside it hides Pip
+ *  slow   - mud: wading through it on foot slows Pip down
+ *  oven   - timed: a low iron box to hop, then a column of flame you must not be over
+ *  pot    - timed: a low pot to hop, then a scalding steam jet
+ *  thrower- Aunt Marge behind her counter, lobbing rolling pins
+ */
+export const HAZARDS = {
+  bale: { type: 'block', w: 66, h: 46, label: 'Hay bale' },
+  fence: { type: 'block', w: 34, h: 60, label: 'Fence' },
+  chickens: { type: 'block', w: 74, h: 30, vx: -55, label: 'Chickens' },
+  mud: { type: 'slow', w: 130, h: 10, label: 'Mud' },
+  laundry: { type: 'duck', w: 116, bottom: 40, label: 'Laundry line' },
+  haystack: { type: 'cover', w: 124, h: 98, cover: 0.55, label: 'Haystack' },
+  pumpkin: { type: 'block', w: 58, h: 46, label: 'Pumpkin' },
+  roller: { type: 'block', w: 50, h: 50, vx: -210, label: 'Rolling pumpkin' },
+  crow: { type: 'air', w: 46, h: 26, fly: 50, vx: -150, label: 'Crow' },
+  pile: { type: 'cover', w: 132, h: 80, cover: 0.62, label: 'Pumpkin pile' },
+  scarecrow: { type: 'duck', w: 92, bottom: 42, label: 'Scarecrow' },
+  crate: { type: 'block', w: 60, h: 56, label: 'Crate' },
+  pitchforks: { type: 'block', w: 48, h: 44, label: 'Pitchforks' },
+  beam: { type: 'duck', w: 130, bottom: 40, label: 'Low beam' },
+  barrel: { type: 'cover', w: 74, h: 84, cover: 0.7, label: 'Barrel' },
+  // Flames and steam reach just below a jump plus a wing-flap: time it, or flap over the top.
+  oven: { type: 'oven', w: 92, h: 66, flameH: 152, cycle: 3, burn: 0.9, label: 'Oven' },
+  pot: { type: 'pot', w: 70, h: 40, steamH: 146, cycle: 2.4, burn: 0.8, label: 'Stock pot' },
+  rack: { type: 'duck', w: 104, bottom: 40, label: 'Cleaver rack' },
+  pantry: { type: 'cover', w: 104, h: 128, cover: 0.5, label: 'Pantry' },
+  marge: { type: 'thrower', w: 120, h: 70, label: 'Aunt Marge' },
 };
 
-export const OVEN_CYCLE = 2.6;
-export const OVEN_GLOW = 0.7;
-export const OVEN_FLAME = 0.85;
-export const OVEN_JET_LENGTH = 120;
-export const OVEN_JET_HEIGHT = 48;
-export const RACK_RANGE = 560;
-
-export function makeHazard(kind, x, extra = {}) {
-  const def = KINDS[kind];
-  return { kind, x, w: def.w, h: def.h, lift: extra.lift ?? def.lift, phase: extra.phase ?? 0, fired: false, done: false, passed: false };
+/** Makes the obstacle record the world keeps. */
+export function makeHazard(id, kind, x, rng) {
+  const rule = HAZARDS[kind];
+  return {
+    id,
+    kind,
+    x,
+    w: rule.w,
+    phase: rng.range(0, rule.cycle ?? 1), // timed hazards start at a random point of their cycle
+    passed: false,
+    near: false,
+    thrown: false,
+    hit: false,
+  };
 }
 
-/** The hit box in world pixels: left, top, right, bottom. */
-export function hazardBox(hazard) {
-  const bottom = GROUND_Y - hazard.lift;
-  return { left: hazard.x, top: bottom - hazard.h, right: hazard.x + hazard.w, bottom };
+/** Where a timed hazard is in its cycle: 'idle', 'warn' (the half second before) or 'burn'. */
+export function heatState(hazard, time) {
+  const rule = HAZARDS[hazard.kind];
+  if (!rule.cycle) return 'idle';
+  const t = (time + hazard.phase) % rule.cycle;
+  if (t < rule.burn) return 'burn';
+  if (t > rule.cycle - 0.5) return 'warn';
+  return 'idle';
 }
 
-/** Where an oven is in its cycle: 'cool', 'glow' (about to blast) or 'flame'. */
-export function ovenMood(hazard, time) {
-  const t = (time + hazard.phase) % OVEN_CYCLE;
-  if (t < OVEN_CYCLE - OVEN_GLOW - OVEN_FLAME) return 'cool';
-  if (t < OVEN_CYCLE - OVEN_FLAME) return 'glow';
-  return 'flame';
+/** Moves the hazards that move on their own (chickens, rolling pumpkins, crows). */
+export function moveHazard(hazard, dt) {
+  const rule = HAZARDS[hazard.kind];
+  if (rule.vx) hazard.x += rule.vx * dt;
 }
 
 /**
- * While an oven blasts, its door drops open and a jet of fire rolls across the floor in front of it
- * (toward the oncoming turkey): clearing oven and jet together takes an early jump and a flap.
- * Returns the jet as a box, or null while the oven is quiet.
+ * The boxes that hurt Pip right now, in world pixels, as {x, y, w, h} (y is the top edge).
+ * Cover, mud and Marge herself never hurt; their effects are handled by the world.
  */
-export function ovenFlameBox(hazard, time) {
-  if (ovenMood(hazard, time) !== 'flame') return null;
-  const box = hazardBox(hazard);
-  return { left: box.left - OVEN_JET_LENGTH, top: GROUND_Y - OVEN_JET_HEIGHT, right: box.left + 6, bottom: GROUND_Y };
+export function dangerBoxes(hazard, time) {
+  const rule = HAZARDS[hazard.kind];
+  const x = hazard.x;
+  switch (rule.type) {
+    case 'block':
+      return [{ x: x + 6, y: GROUND_Y - rule.h + 4, w: rule.w - 12, h: rule.h - 4 }];
+    case 'duck':
+      return [{ x: x + 4, y: GROUND_Y - 170, w: rule.w - 8, h: 170 - rule.bottom }];
+    case 'air':
+      return [{ x: x + 4, y: GROUND_Y - rule.fly - rule.h / 2, w: rule.w - 8, h: rule.h }];
+    case 'oven':
+    case 'pot': {
+      const body = { x: x + 8, y: GROUND_Y - rule.h + 6, w: rule.w - 16, h: rule.h - 6 };
+      if (heatState(hazard, time) !== 'burn') return [body];
+      const plume = rule.flameH ?? rule.steamH;
+      return [body, { x: x + 14, y: GROUND_Y - plume, w: rule.w - 28, h: plume - rule.h }];
+    }
+    default:
+      return [];
+  }
 }
 
-export function overlaps(a, b) {
-  return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+/** The horizontal span of a cover hazard Pip can hide in, or null. */
+export function coverSpan(hazard) {
+  const rule = HAZARDS[hazard.kind];
+  if (rule.cover === undefined) return null;
+  return { from: hazard.x + 10, to: hazard.x + rule.w - 10, quality: rule.cover };
+}
+
+export function isSlow(hazard) {
+  return HAZARDS[hazard.kind].type === 'slow';
+}
+
+export function hazardRule(kind) {
+  return HAZARDS[kind];
 }
