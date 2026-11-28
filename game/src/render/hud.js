@@ -99,7 +99,7 @@ function baitPanel(ctx, state) {
   if (pip.spice > 0) {
     drawPowerIcon(ctx, 'spice', 870, 116, 0.9);
     label(ctx, `SPICE ${pip.spice.toFixed(1)}s`, 936, 122, { size: 11, align: 'right', color: POWERUPS.spice.color });
-  } else label(ctx, `${state.stats.corn} corn`, 936, 122, { size: 12, align: 'right', color: '#f6e2b8' });
+  } else label(ctx, `${state.bait} ready`, 936, 122, { size: 12, align: 'right', color: '#f6e2b8' });
   if (state.streak >= 2 && state.streakT > 0) {
     panel(ctx, 806, 144, 142, 26, { r: 10, fill: 'rgba(130, 38, 22, 0.9)', stroke: '#ffd45a', line: 1.8 });
     label(ctx, `x${state.streak} CLOSE SHAVE!`, 877, 161, { size: 11, heavy: true, align: 'center', color: '#ffe57f' });

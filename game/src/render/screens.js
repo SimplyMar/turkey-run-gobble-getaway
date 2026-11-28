@@ -3,7 +3,7 @@ import { GROUND_Y, PALETTE, STAGES } from '../config.js';
 import { HAZARDS } from '../hazards.js';
 import { POWERUPS, POWER_KINDS } from '../powerups.js';
 import { drawBackdrop, drawMood } from './backdrop.js';
-import { carvingKnife, drawBiscuit, drawHollis, drawMarge, drawPip } from './cast.js';
+import { drawBiscuit, drawHollis, drawMarge, drawPip } from './cast.js';
 import { circle, glow, groundShadow, label, panel, roundRect, vgrad } from './draw.js';
 import { drawHazard, drawPowerIcon } from './props.js';
 
@@ -44,6 +44,11 @@ function woodSign(ctx, x, y, w, h) {
   for (let i = 1; i < 4; i += 1) { ctx.beginPath(); ctx.moveTo(x + 12, y + (h / 4) * i); ctx.lineTo(x + w - 12, y + (h / 4) * i); ctx.stroke(); }
   for (const [nx, ny] of [[x + 18, y + 18], [x + w - 18, y + 18], [x + 18, y + h - 18], [x + w - 18, y + h - 18]]) {
     circle(ctx, nx, ny, 4.5, '#f2ca66'); circle(ctx, nx - 1.2, ny - 1.2, 1.5, '#fff6d6');
+  }
+  for (const [lx, ly, rot, col] of [[x + 10, y + 6, -0.5, '#e05828'], [x + 22, y + 2, 0.25, '#f4b63b'], [x + w - 10, y + 6, 0.5, '#d64526'], [x + w - 22, y + 2, -0.25, '#f4b63b']]) {
+    ctx.save(); ctx.translate(lx, ly); ctx.rotate(rot);
+    ctx.beginPath(); ctx.ellipse(0, 0, 11, 5.5, 0, 0, Math.PI * 2); ctx.fillStyle = col; ctx.fill();
+    ctx.lineWidth = 1.6; ctx.strokeStyle = PALETTE.ink; ctx.stroke(); ctx.restore();
   }
 }
 
@@ -105,15 +110,9 @@ export function drawTitle(ctx, view) {
 
   const g = GROUND_Y;
   groundShadow(ctx, 124, g + 2, 46);
-  drawHollis(ctx, 124, g, { s: 1.2, stride: t * 9, pose: 'lunge', time: t, knife: false });
+  drawHollis(ctx, 124, g, { s: 1.2, stride: t * 9, pose: 'windup', time: t, knife: true });
   groundShadow(ctx, 276, g + 2, 34);
   drawBiscuit(ctx, 276, g, { s: 1.22, stride: t * 16, mode: 'run' });
-  ctx.strokeStyle = 'rgba(255, 248, 224, 0.8)'; ctx.lineWidth = 3; ctx.lineCap = 'round';
-  for (const [dy, x0, x1] of [[-7, 206, 274], [0, 192, 282], [7, 224, 270]]) {
-    ctx.beginPath(); ctx.moveTo(x0, 326 + dy); ctx.lineTo(x1, 326 + dy); ctx.stroke();
-  }
-  glow(ctx, 322, 326, 36, '#fff8dc', 0.6);
-  carvingKnife(ctx, 286, 326, 0.05, 1.45);
   groundShadow(ctx, 486, g + 2, 52);
   drawPip(ctx, 486, g - 14, { s: 2.02, stride: t * 12, air: true, flap: t * 2, scared: true });
   drawHazard(ctx, { kind: 'oven', phase: 0 }, 610, 0.3);
@@ -121,6 +120,11 @@ export function drawTitle(ctx, view) {
   roundRect(ctx, 750, g - 70, 132, 70, 4); ctx.fillStyle = vgrad(ctx, g - 70, g, '#a8693a', '#744322'); ctx.fill();
   ctx.lineWidth = 2.5; ctx.strokeStyle = PALETTE.ink; ctx.stroke();
   ctx.fillStyle = '#f5ece0'; ctx.fillRect(744, g - 76, 144, 10);
+  ctx.lineWidth = 2; ctx.strokeStyle = PALETTE.ink; ctx.strokeRect(744, g - 76, 144, 10);
+  for (let i = 0; i < 6; i += 1) { ctx.fillStyle = i % 2 ? '#c4382d' : '#fff6e4'; ctx.fillRect(752 + i * 21, g - 66, 21, 9); }
+  ctx.fillStyle = '#d97828'; ctx.beginPath(); ctx.ellipse(856, g - 80, 17, 6, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,250,238,0.6)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(850, g - 88); ctx.quadraticCurveTo(847, g - 98, 853, g - 104); ctx.moveTo(862, g - 88); ctx.quadraticCurveTo(865, g - 97, 860, g - 104); ctx.stroke();
   nameTag(ctx, 'FARMER HOLLIS', 'carving knife, lantern', 124, 458);
   nameTag(ctx, 'BISCUIT', 'the beagle', 276, 458);
   nameTag(ctx, 'PIP', 'the turkey: you', 480, 458);
@@ -157,8 +161,12 @@ function escapeArt(ctx, x, y, w, h, t) {
   ctx.fillRect(x + 22, y + h - 96, 76, 52); ctx.fillRect(x + 76, y + h - 122, 10, 26);
   ctx.beginPath(); ctx.moveTo(x + 14, y + h - 96); ctx.lineTo(x + 60, y + h - 128); ctx.lineTo(x + 106, y + h - 96); ctx.fill();
   for (let i = 0; i < 3; i += 1) circle(ctx, x + 82 + i * 8, y + h - 132 - i * 10, 6 + i * 2, `rgba(210, 200, 220, ${0.28 - i * 0.07})`);
-  glow(ctx, x + 48, y + h - 72, 28, '#ffbe55', 0.65);
-  ctx.fillStyle = '#ffda78'; ctx.fillRect(x + 40, y + h - 80, 16, 14);
+  glow(ctx, x + 52, y + h - 68, 36, '#ffbe55', 0.72);
+  ctx.fillStyle = '#ffda78'; ctx.fillRect(x + 36, y + h - 80, 16, 14);
+  // Tiny angry Hollis silhouette shaking his fist in the glowing farmhouse doorway!
+  ctx.fillStyle = '#ffcf66'; ctx.fillRect(x + 64, y + h - 76, 18, 32);
+  ctx.fillStyle = '#241418'; ctx.fillRect(x + 69, y + h - 62, 8, 18); circle(ctx, x + 73, y + h - 66, 4.5, '#241418');
+  ctx.fillRect(x + 66, y + h - 71, 14, 2.5); ctx.fillRect(x + 76, y + h - 71, 4, 10);
   for (let i = 0; i < 7; i += 1) {
     const tx = x + 114 + i * 31; const topY = y + h - 118 - (i % 3) * 16;
     ctx.fillStyle = i % 2 ? '#213c2b' : '#2f5236';
@@ -204,9 +212,12 @@ export function drawEnd(ctx, view) {
   label(ctx, escaped ? 'Pip is out the back door and gone into the woods.' : 'Farmer Hollis has you by the drumstick.', 480, 122, { size: 16, align: 'center' });
 
   const mx = 776; const my = 76;
-  glow(ctx, mx, my, 70, escaped ? '#f4d35e' : '#e2582c', 0.35);
+  glow(ctx, mx, my, 76, escaped ? '#f4d35e' : '#e2582c', 0.42);
   circle(ctx, mx, my, 38, escaped ? '#f4b63b' : '#b4432a');
   ctx.beginPath(); ctx.arc(mx, my, 38, 0, Math.PI * 2); ctx.lineWidth = 4; ctx.strokeStyle = PALETTE.ink; ctx.stroke();
+  if (escaped) {
+    for (const [sx, sy, sz] of [[-46, -24, 15], [46, -22, 13], [-48, 22, 12], [48, 18, 15]]) label(ctx, '★', mx + sx, my + sy, { size: sz, align: 'center', color: '#ffe57f' });
+  }
   label(ctx, r.grade.mark, mx, my + 16, { size: 44, heavy: true, align: 'center', color: '#fff3d6', stroke: PALETTE.ink, strokeW: 5 });
   label(ctx, r.grade.title.toUpperCase(), mx, my + 56, { size: 12, heavy: true, align: 'center', color: '#f4d35e' });
 

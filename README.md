@@ -4,7 +4,7 @@
 [![rank](https://make.fun/badge/turkey-run-game-01/SimplyMar/turkey-run-gobble-getaway/rank.svg)](https://make.fun/bounty/turkey-run-game-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=turkey-run-game-01)
 [![reward](https://make.fun/badge/turkey-run-game-01/SimplyMar/turkey-run-gobble-getaway/reward.svg)](https://make.fun/bounty/turkey-run-game-01?utm_source=github&utm_medium=readme&utm_campaign=turkey-run-game-01)
 
-Thanksgiving is Thursday, and Pip the turkey has seen the calendar. Run 1,850 metres from the
+Thanksgiving is Thursday, and Pip the turkey has seen the calendar. Run 1,400 metres from the
 farmyard gate, through the pumpkin patch and a lantern-lit barn, across the farmhouse kitchen and out
 the back door to the woods, with the whole Hollis farm on your tail:
 

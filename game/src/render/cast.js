@@ -113,16 +113,17 @@ function carvingKnife(ctx, x, y, angle, s) {
 /** Farmer Hollis: run | windup | lunge | search | lost | distracted | grab | stand. */
 export function drawHollis(ctx, x, y, { s = 1, stride = 0, pose = 'run', time = 0, knife = true } = {}) {
   ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
-  ctx.rotate(pose === 'lunge' ? 0.3 : pose === 'run' || pose === 'windup' ? 0.11 : 0);
+  ctx.rotate(pose === 'lunge' ? 0.3 : (pose === 'run' && !knife) ? 0.17 : pose === 'run' || pose === 'windup' ? 0.11 : 0);
   const swing = (pose === 'run' || pose === 'windup' || pose === 'lunge' || pose === 'search') ? Math.sin(stride) : 0;
+  const legSwing = (pose === 'run' && !knife && Math.abs(swing) < 0.35) ? 0.55 : swing;
   for (const k of [1, -1]) {
-    ctx.save(); ctx.translate(k * 6, -62); ctx.rotate(swing * 0.55 * k);
+    ctx.save(); ctx.translate(k * 6, -62); ctx.rotate(legSwing * 0.55 * k);
     ctx.fillStyle = vgrad(ctx, 0, 56, '#486fa4', '#2c4870'); roundRect(ctx, -9, 0, 18, 56, 6); ctx.fill(); ink(ctx, 2.5);
     ctx.fillStyle = vgrad(ctx, 48, 62, '#563520', '#2d1a0f'); roundRect(ctx, -10, 49, 27, 13, 5); ctx.fill(); ink(ctx, 2.5);
     ctx.fillStyle = '#24140b'; ctx.fillRect(-9, 58, 25, 3);
     ctx.restore();
   }
-  const backArm = pose === 'search' ? -1.2 : pose === 'lunge' ? -1.4 : -swing * 0.7;
+  const backArm = pose === 'search' ? -1.2 : pose === 'lunge' ? -1.4 : (pose === 'run' && !knife) ? 0.55 : -swing * 0.7;
   ctx.save(); ctx.translate(-8, -108); ctx.rotate(backArm);
   ctx.fillStyle = '#b42e28'; roundRect(ctx, -7, 0, 14, 40, 6); ctx.fill(); ink(ctx, 2.5);
   circle(ctx, 0, 42, 7.2, '#e9b48a'); ctx.beginPath(); ctx.arc(0, 42, 7.2, 0, Math.PI * 2); ink(ctx, 1.8);
@@ -157,7 +158,7 @@ export function drawHollis(ctx, x, y, { s = 1, stride = 0, pose = 'run', time = 
   ctx.beginPath(); ctx.ellipse(4, -148, 33, 7.5, -0.05, 0, Math.PI * 2); ctx.fillStyle = vgrad(ctx, -155, -140, '#f3d27a', '#c99b42'); ctx.fill(); ink(ctx, 2.5);
   roundRect(ctx, -13, -171, 34, 24, 8); ctx.fillStyle = vgrad(ctx, -171, -147, '#f7d882', '#d2a44a'); ctx.fill(); ink(ctx, 2.5);
   ctx.fillStyle = '#a8232a'; ctx.fillRect(-13, -157, 34, 6.5);
-  const frontArm = pose === 'windup' ? -2.55 : pose === 'lunge' || pose === 'grab' ? -1.45 : pose === 'distracted' ? 0.5 : swing * 0.7;
+  const frontArm = pose === 'windup' ? -2.55 : pose === 'lunge' || pose === 'grab' ? -1.45 : (pose === 'run' && !knife) ? -1.22 : pose === 'distracted' ? 0.5 : swing * 0.7;
   ctx.save(); ctx.translate(10, -108); ctx.rotate(frontArm);
   ctx.fillStyle = '#d43f34'; roundRect(ctx, -7, 0, 14, 40, 6); ctx.fill(); ink(ctx, 2.5);
   circle(ctx, 0, 42, 7.5, '#f2be94'); ctx.beginPath(); ctx.arc(0, 42, 7.5, 0, Math.PI * 2); ink(ctx, 1.8);
@@ -187,6 +188,13 @@ export function drawBiscuit(ctx, x, y, { s = 1, stride = 0, mode = 'run' } = {})
   circle(ctx, hx + 4, hy - 3, 3.3, '#ffffff'); circle(ctx, hx + 4.8, hy - 3, 1.9, PALETTE.ink);
   ctx.beginPath(); ctx.ellipse(hx - 5, hy + 5, 5.2, 11.5, 0.3 + (run ? Math.sin(stride) * 0.35 : 0), 0, Math.PI * 2); ctx.fillStyle = '#5a3218'; ctx.fill(); ink(ctx, 1.6);
   if (run) { ctx.fillStyle = '#ea5564'; ctx.beginPath(); ctx.ellipse(hx + 14, hy + 11, 3, 5.2, 0, 0, Math.PI * 2); ctx.fill(); }
+  if (mode === 'sniff') {
+    ctx.strokeStyle = 'rgba(255, 240, 196, 0.8)'; ctx.lineWidth = 1.8;
+    for (let i = 0; i < 2; i += 1) { ctx.beginPath(); ctx.arc(hx + 22 + i * 5, hy + 1, 4 + i * 3, -0.7, 0.7); ctx.stroke(); }
+    ctx.font = 'bold 15px "Trebuchet MS", sans-serif'; ctx.textAlign = 'center';
+    ctx.lineWidth = 3; ctx.strokeStyle = PALETTE.ink; ctx.strokeText('?', hx + 12, hy - 14);
+    ctx.fillStyle = '#ffe588'; ctx.fillText('?', hx + 12, hy - 14);
+  }
   ctx.fillStyle = '#c83428'; ctx.fillRect(hx - 12, hy + 6, 11, 4.5); circle(ctx, hx - 5, hy + 12, 2.6, '#f6c84a');
   ctx.restore();
 }
