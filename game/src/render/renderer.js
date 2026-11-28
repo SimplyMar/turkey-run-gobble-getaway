@@ -12,19 +12,40 @@ import { drawBackDoor, drawBait, drawHazard, drawKnife, drawPickup, drawPin } fr
 
 const POSES = { chase: 'run', windup: 'windup', lunge: 'lunge', stunned: 'lost', search: 'search', lost: 'lost', distracted: 'distracted', grab: 'grab' };
 
-function lanternCone(ctx, x, reach) {
-  const lx = x - 6;
-  const ly = GROUND_Y - 60;
-  const g = ctx.createLinearGradient(lx, 0, lx + reach, 0);
-  g.addColorStop(0, 'rgba(255, 214, 120, 0.55)');
-  g.addColorStop(1, 'rgba(255, 214, 120, 0)');
-  ctx.fillStyle = g;
+function lanternCone(ctx, x, reach, time) {
+  const lx = x + 4;
+  const ly = GROUND_Y - 62;
+  // Outer atmospheric beam + bright warm spotlight core + drifting barn dust motes.
+  const g1 = ctx.createLinearGradient(lx, 0, lx + reach * 1.18, 0);
+  g1.addColorStop(0, 'rgba(255, 224, 130, 0.68)');
+  g1.addColorStop(0.55, 'rgba(255, 198, 92, 0.28)');
+  g1.addColorStop(1, 'rgba(255, 198, 92, 0)');
+  ctx.fillStyle = g1;
   ctx.beginPath();
   ctx.moveTo(lx, ly);
-  ctx.lineTo(lx + reach, ly - 110);
-  ctx.lineTo(lx + reach, GROUND_Y + 30);
+  ctx.lineTo(lx + reach * 1.18, ly - 122);
+  ctx.lineTo(lx + reach * 1.18, GROUND_Y + 34);
   ctx.closePath();
   ctx.fill();
+  const g2 = ctx.createLinearGradient(lx, 0, lx + reach * 0.88, 0);
+  g2.addColorStop(0, 'rgba(255, 248, 200, 0.48)');
+  g2.addColorStop(1, 'rgba(255, 232, 150, 0)');
+  ctx.fillStyle = g2;
+  ctx.beginPath();
+  ctx.moveTo(lx, ly);
+  ctx.lineTo(lx + reach * 0.88, ly - 58);
+  ctx.lineTo(lx + reach * 0.88, GROUND_Y + 10);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255, 244, 196, 0.65)';
+  for (let i = 0; i < 12; i += 1) {
+    const f = ((i * 0.17 + time * 0.08) % 0.9) + 0.08;
+    const mx = lx + f * reach;
+    const my = ly - 40 * f + Math.sin(time * 2 + i * 2.1) * (36 * f);
+    ctx.beginPath();
+    ctx.arc(mx, my, 1.5 + (i % 2), 0, Math.PI * 2);
+    ctx.fill();
+  }
 }
 
 function particles(ctx, fx) {
@@ -90,10 +111,10 @@ export function drawScene(ctx, state) {
   if (dogActive && biscuit.mode !== 'sniff') drawDog();
 
   const hx = hollisScreenX(state);
-  if (hollis.mode === 'search') lanternCone(ctx, hx, HOLLIS.lanternReach);
+  if (hollis.mode === 'search') lanternCone(ctx, hx, HOLLIS.lanternReach, time);
   if (hx > -70) {
     groundShadow(ctx, hx, GROUND_Y + 2, 34);
-    drawHollis(ctx, hx, GROUND_Y, { stride: hollis.stride, pose: POSES[hollis.mode] ?? 'run', time });
+    drawHollis(ctx, hx, GROUND_Y, { stride: hollis.stride, pose: POSES[hollis.mode] ?? 'run', time, knife: state.knives.length === 0 });
   }
 
   // Pip: blinking while invulnerable after a hit, peeking out of cover while hidden.
@@ -115,6 +136,7 @@ export function drawScene(ctx, state) {
       shield: pip.shield,
       spice: pip.spice > 0,
       dash: pip.dashT > 0,
+      squash: pip.squash,
     });
   }
   for (const h of state.hazards) {
@@ -132,9 +154,9 @@ export function drawScene(ctx, state) {
     ctx.fillRect(0, 0, 960, 540);
   }
   if (hollis.shout.t > 0 && hx > 10 && !state.outcome) {
-    const at = camPoint(state, hx + 40, GROUND_Y - 200);
-    const tail = camPoint(state, hx + 14, GROUND_Y - 176);
-    bubble(ctx, hollis.shout.text, at.x, at.y, tail.x, tail.y, { size: 15 });
+    const at = camPoint(state, hx + 44, GROUND_Y - 196);
+    const tail = camPoint(state, hx + 16, GROUND_Y - 172);
+    bubble(ctx, hollis.shout.text, Math.max(96, at.x), Math.max(156, at.y), tail.x, Math.max(174, tail.y), { size: 15 });
   }
   if (hx < -40 && hollis.mode !== 'lost' && !state.outcome) hollisBadge(ctx, state);
 }

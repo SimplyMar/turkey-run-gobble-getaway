@@ -1,20 +1,21 @@
-// The obstacles, pickups and projectiles of the run: bales, fences, chickens, mud, laundry, haystacks,
-// pumpkins, crows, scarecrows, barn crates, pitchforks, ovens, stock pots, cleaver racks, the pantry,
-// Aunt Marge's counter, flying carving knives, rolling pins, corn bait and the four power-ups.
+// Obstacles, pickups, projectiles and the back door to the woods.
 import { GROUND_Y, PALETTE } from '../config.js';
 import { HAZARDS, heatState } from '../hazards.js';
 import { POWERUPS } from '../powerups.js';
 import { carvingKnife, drawMarge } from './cast.js';
-import { circle, ellipse, glow, groundShadow, ink, label, roundRect } from './draw.js';
+import { circle, ellipse, glow, groundShadow, ink, label, roundRect, vgrad } from './draw.js';
 
 const G = GROUND_Y;
+const box = (ctx, x, y, w, h, r, fill, lw = 2.5) => {
+  roundRect(ctx, x, y, w, h, r);
+  ctx.fillStyle = fill;
+  ctx.fill();
+  if (lw) ink(ctx, lw);
+};
 
 function bale(ctx, x, w, h) {
-  roundRect(ctx, x, G - h, w, h, 8);
-  ctx.fillStyle = '#e5bf5c';
-  ctx.fill();
-  ink(ctx, 2.5);
-  ctx.strokeStyle = '#b98f35';
+  box(ctx, x, G - h, w, h, 8, vgrad(ctx, G - h, G, '#edd072', '#c89b3c'));
+  ctx.strokeStyle = '#a87d28';
   ctx.lineWidth = 2;
   for (let i = 8; i < w - 4; i += 9) {
     ctx.beginPath();
@@ -28,18 +29,8 @@ function bale(ctx, x, w, h) {
 }
 
 function fence(ctx, x) {
-  ctx.fillStyle = '#8b5a31';
-  for (const dx of [2, 22]) {
-    roundRect(ctx, x + dx, G - 60, 10, 60, 3);
-    ctx.fill();
-    ink(ctx, 2);
-  }
-  ctx.fillStyle = '#a06a3c';
-  for (const dy of [-50, -28]) {
-    roundRect(ctx, x - 4, G + dy, 42, 9, 3);
-    ctx.fill();
-    ink(ctx, 2);
-  }
+  for (const dx of [2, 22]) box(ctx, x + dx, G - 60, 10, 60, 3, '#8b5a31', 2);
+  for (const dy of [-50, -28]) box(ctx, x - 4, G + dy, 42, 9, 3, '#a06a3c', 2);
 }
 
 function chickens(ctx, x, time) {
@@ -103,10 +94,10 @@ function haystack(ctx, x, w, h) {
   ctx.quadraticCurveTo(x + 4, G - h * 0.9, x + w / 2, G - h);
   ctx.quadraticCurveTo(x + w - 4, G - h * 0.9, x + w, G);
   ctx.closePath();
-  ctx.fillStyle = '#e2b955';
+  ctx.fillStyle = vgrad(ctx, G - h, G, '#edd072', '#c49638');
   ctx.fill();
   ink(ctx, 2.5);
-  ctx.strokeStyle = '#b88c32';
+  ctx.strokeStyle = '#a87d28';
   ctx.lineWidth = 2;
   for (let i = 0; i < 9; i += 1) {
     const sx = x + 14 + ((i * 37) % (w - 28));
@@ -129,18 +120,15 @@ function pumpkin(ctx, cx, r, rot = 0) {
     ctx.fill();
     ink(ctx, 2.2);
   }
-  ctx.fillStyle = '#5c6b2b';
-  roundRect(ctx, -3, -r * 0.8 - 9, 6, 11, 2);
-  ctx.fill();
-  ink(ctx, 1.6);
+  box(ctx, -3, -r * 0.8 - 9, 6, 11, 2, '#5c6b2b', 1.6);
   ctx.restore();
 }
 
 function crow(ctx, x, y, time) {
   const flap = Math.sin(time * 14) * 0.8;
-  ctx.fillStyle = '#2a1f2b';
   ctx.beginPath();
   ctx.ellipse(x, y, 18, 9, 0, 0, Math.PI * 2);
+  ctx.fillStyle = '#2a1f2b';
   ctx.fill();
   ink(ctx, 1.8);
   ctx.save();
@@ -166,18 +154,11 @@ function scarecrow(ctx, x, w, time) {
   const cx = x + w / 2;
   ctx.fillStyle = '#6d4325';
   ctx.fillRect(cx - 4, G - 150, 8, 150);
-  const sway = Math.sin(time * 2) * 0.04;
   ctx.save();
   ctx.translate(cx, G - 100);
-  ctx.rotate(sway);
-  ctx.fillStyle = '#7a6a3a';
-  roundRect(ctx, -w / 2, -10, w, 18, 6);
-  ctx.fill();
-  ink(ctx, 2);
-  ctx.fillStyle = '#3d6b8f';
-  roundRect(ctx, -18, -14, 36, 50, 8);
-  ctx.fill();
-  ink(ctx, 2);
+  ctx.rotate(Math.sin(time * 2) * 0.04);
+  box(ctx, -w / 2, -10, w, 18, 6, '#7a6a3a', 2);
+  box(ctx, -18, -14, 36, 50, 8, '#3d6b8f', 2);
   circle(ctx, 0, -32, 16, '#e9cf8a');
   ctx.beginPath();
   ctx.arc(0, -32, 16, 0, Math.PI * 2);
@@ -197,7 +178,7 @@ function scarecrow(ctx, x, w, time) {
 }
 
 function crate(ctx, x, w, h) {
-  ctx.fillStyle = '#a7703d';
+  ctx.fillStyle = vgrad(ctx, G - h, G, '#b87d46', '#8a582c');
   ctx.fillRect(x, G - h, w, h);
   ctx.strokeStyle = PALETTE.ink;
   ctx.lineWidth = 2.5;
@@ -230,10 +211,7 @@ function beam(ctx, x, w) {
   ctx.fillStyle = '#4a2b1d';
   ctx.fillRect(x, G - 170, 14, 170);
   ctx.fillRect(x + w - 14, G - 170, 14, 170);
-  ctx.fillStyle = '#7a4a28';
-  roundRect(ctx, x - 6, G - 64, w + 12, 24, 4);
-  ctx.fill();
-  ink(ctx, 2.5);
+  box(ctx, x - 6, G - 64, w + 12, 24, 4, '#7a4a28');
   ctx.strokeStyle = '#b58a4a';
   ctx.lineWidth = 2;
   ctx.beginPath();
@@ -242,22 +220,25 @@ function beam(ctx, x, w) {
   ctx.moveTo(x + w - 10, G - 64);
   ctx.lineTo(x + w - 10, G - 110);
   ctx.stroke();
-  // A hanging lantern on the beam.
   glow(ctx, x + w / 2, G - 30, 50, '#ffcf6a', 0.5);
-  roundRect(ctx, x + w / 2 - 7, G - 40, 14, 16, 3);
-  ctx.fillStyle = '#ffd772';
-  ctx.fill();
-  ink(ctx, 1.6);
+  box(ctx, x + w / 2 - 7, G - 40, 14, 16, 3, '#ffd772', 1.6);
 }
 
 function barrel(ctx, x, w, h) {
-  roundRect(ctx, x, G - h, w, h, 18);
-  ctx.fillStyle = '#9a5d30';
-  ctx.fill();
-  ink(ctx, 2.5);
-  ctx.fillStyle = '#5a5a5a';
+  box(ctx, x, G - h, w, h, 18, vgrad(ctx, G - h, G, '#b56e38', '#75411d'));
+  ctx.strokeStyle = 'rgba(55, 24, 10, 0.35)';
+  ctx.lineWidth = 2;
+  for (let dx = 18; dx < w - 12; dx += 16) {
+    ctx.beginPath();
+    ctx.moveTo(x + dx, G - h + 4);
+    ctx.lineTo(x + dx, G - 4);
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#5a5d62';
   ctx.fillRect(x + 2, G - h + 14, w - 4, 6);
   ctx.fillRect(x + 2, G - 20, w - 4, 6);
+  ctx.fillStyle = 'rgba(255,255,255,0.22)';
+  ctx.fillRect(x + 6, G - h + 15, w - 12, 2);
 }
 
 function oven(ctx, h, x, time) {
@@ -265,41 +246,55 @@ function oven(ctx, h, x, time) {
   const heat = heatState(h, time);
   const w = rule.w;
   if (heat === 'burn') {
-    // A roaring column of flame you must not be over.
     const flick = Math.sin(time * 30) * 6;
-    glow(ctx, x + w / 2, G - 100, 160, '#ff7a2a', 0.65);
-    ctx.fillStyle = '#ff5a1f';
+    glow(ctx, x + w / 2, G - 96, 175, '#ff7220', 0.72);
+    glow(ctx, x + w / 2, G + 8, 95, '#ff8828', 0.32);
+    ctx.fillStyle = '#e03e12';
     ctx.beginPath();
-    ctx.moveTo(x + 10, G - rule.h);
-    ctx.quadraticCurveTo(x - 6, G - 120, x + w * 0.3, G - rule.flameH + flick);
-    ctx.quadraticCurveTo(x + w * 0.45, G - 140, x + w * 0.55, G - rule.flameH - 10 - flick);
-    ctx.quadraticCurveTo(x + w * 0.7, G - 130, x + w * 0.8, G - rule.flameH + 20);
-    ctx.quadraticCurveTo(x + w + 6, G - 110, x + w - 10, G - rule.h);
+    ctx.moveTo(x + 6, G - rule.h);
+    ctx.quadraticCurveTo(x - 10, G - 122, x + w * 0.28, G - rule.flameH + flick);
+    ctx.quadraticCurveTo(x + w * 0.44, G - 144, x + w * 0.54, G - rule.flameH - 12 - flick);
+    ctx.quadraticCurveTo(x + w * 0.72, G - 134, x + w * 0.84, G - rule.flameH + 18);
+    ctx.quadraticCurveTo(x + w + 10, G - 110, x + w - 6, G - rule.h);
     ctx.fill();
-    ctx.fillStyle = '#ffc23a';
+    ctx.fillStyle = '#ff9824';
     ctx.beginPath();
-    ctx.moveTo(x + 22, G - rule.h);
-    ctx.quadraticCurveTo(x + 18, G - 110, x + w * 0.5, G - 150 - flick);
-    ctx.quadraticCurveTo(x + w - 18, G - 110, x + w - 22, G - rule.h);
+    ctx.moveTo(x + 15, G - rule.h);
+    ctx.quadraticCurveTo(x + 12, G - 116, x + w * 0.5, G - 154 - flick);
+    ctx.quadraticCurveTo(x + w - 12, G - 116, x + w - 15, G - rule.h);
     ctx.fill();
-    ctx.fillStyle = '#fff3b0';
-    ellipse(ctx, x + w / 2, G - rule.h - 22, 14, 24, '#fff3b0');
+    ctx.fillStyle = '#ffe56a';
+    ctx.beginPath();
+    ctx.moveTo(x + 26, G - rule.h);
+    ctx.quadraticCurveTo(x + 28, G - 104, x + w * 0.5, G - 128 + flick * 0.5);
+    ctx.quadraticCurveTo(x + w - 28, G - 104, x + w - 26, G - rule.h);
+    ctx.fill();
+    ellipse(ctx, x + w / 2, G - rule.h - 20, 13, 20, '#fff9d6');
+    for (let i = 0; i < 6; i += 1) {
+      const et = (time * 2.2 + i * 0.19) % 1;
+      const ex = x + 14 + ((i * 23) % (w - 28)) + Math.sin(time * 9 + i) * 7;
+      circle(ctx, ex, G - rule.h - 30 - et * 145, 3.2 * (1 - et * 0.5), i % 2 ? '#fff0a0' : '#ff8c2c');
+    }
   } else if (heat === 'warn') {
-    glow(ctx, x + w / 2, G - rule.h, 70, '#ff8a3a', 0.45);
-    for (let i = 0; i < 3; i += 1) ellipse(ctx, x + 24 + i * 22, G - rule.h - 8 - Math.abs(Math.sin(time * 12 + i)) * 10, 5, 8, '#ff8a3a');
+    glow(ctx, x + w / 2, G - rule.h, 80, '#ff8a3a', 0.5);
+    for (let i = 0; i < 3; i += 1) ellipse(ctx, x + 24 + i * 22, G - rule.h - 8 - Math.abs(Math.sin(time * 12 + i)) * 10, 5.5, 9, '#ff8a3a');
   }
-  roundRect(ctx, x, G - rule.h, w, rule.h, 6);
-  ctx.fillStyle = '#3b3f46';
-  ctx.fill();
-  ink(ctx, 2.5);
-  ctx.fillStyle = '#5a5f68';
+  box(ctx, x, G - rule.h, w, rule.h, 6, vgrad(ctx, G - rule.h, G, '#4d525c', '#2c3037'));
+  ctx.fillStyle = '#686e78';
   ctx.fillRect(x + 4, G - rule.h + 4, w - 8, 12);
-  for (let i = 0; i < 4; i += 1) circle(ctx, x + 16 + i * 20, G - rule.h + 10, 3.5, '#e6e1d6');
-  roundRect(ctx, x + 12, G - rule.h + 22, w - 24, rule.h - 30, 5);
-  ctx.fillStyle = heat === 'idle' ? '#5b3a2a' : '#ff9a3a';
-  ctx.fill();
-  ink(ctx, 2);
-  if (heat !== 'idle') glow(ctx, x + w / 2, G - rule.h / 2, 40, '#ffd26a', 0.7);
+  for (let i = 0; i < 4; i += 1) circle(ctx, x + 16 + i * 20, G - rule.h + 10, 3.5, '#f2ece0');
+  box(ctx, x + 12, G - rule.h + 22, w - 24, rule.h - 30, 5, heat === 'idle' ? '#563628' : vgrad(ctx, G - rule.h + 22, G - 8, '#ffcf54', '#e85a1c'), 2);
+  ctx.fillStyle = '#d7dde3';
+  ctx.fillRect(x + 18, G - rule.h + 18, w - 36, 3);
+  if (heat !== 'idle') {
+    ctx.strokeStyle = 'rgba(110, 26, 8, 0.55)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x + 14, G - 22);
+    ctx.lineTo(x + w - 14, G - 22);
+    ctx.stroke();
+    glow(ctx, x + w / 2, G - rule.h / 2, 46, '#ffd26a', 0.72);
+  }
 }
 
 function pot(ctx, h, x, time) {
@@ -314,11 +309,8 @@ function pot(ctx, h, x, time) {
       ctx.fill();
     }
   }
-  roundRect(ctx, x, G - rule.h, rule.w, rule.h, 8);
-  ctx.fillStyle = '#9aa3ad';
-  ctx.fill();
-  ink(ctx, 2.5);
-  ctx.fillStyle = '#c8cfd6';
+  box(ctx, x, G - rule.h, rule.w, rule.h, 8, vgrad(ctx, G - rule.h, G, '#b2bbc5', '#78828d'));
+  ctx.fillStyle = '#d2d9e0';
   ctx.fillRect(x - 6, G - rule.h + 4, rule.w + 12, 6);
   if (heat === 'warn') ctx.fillStyle = '#ffe9b0';
   ctx.fillRect(x + 8, G - rule.h - 4, rule.w - 16, 4);
@@ -328,16 +320,10 @@ function rack(ctx, x, w) {
   ctx.fillStyle = '#6d4325';
   ctx.fillRect(x, G - 170, 8, 112);
   ctx.fillRect(x + w - 8, G - 170, 8, 112);
-  roundRect(ctx, x - 4, G - 66, w + 8, 12, 4);
-  ctx.fillStyle = '#8b5a31';
-  ctx.fill();
-  ink(ctx, 2);
+  box(ctx, x - 4, G - 66, w + 8, 12, 4, '#8b5a31', 2);
   for (let i = 0; i < 4; i += 1) {
     const cx = x + 14 + i * ((w - 28) / 3);
-    ctx.fillStyle = '#d7dde3';
-    roundRect(ctx, cx - 9, G - 54, 18, 18, 3);
-    ctx.fill();
-    ink(ctx, 1.6);
+    box(ctx, cx - 9, G - 54, 18, 18, 3, '#d7dde3', 1.6);
     ctx.fillStyle = '#4a2b1d';
     ctx.fillRect(cx - 3, G - 62, 6, 9);
   }
@@ -353,28 +339,18 @@ function pantry(ctx, x, w, h) {
   ctx.fillRect(x + 6, G - h + 6, w / 2 - 8, h - 12);
   ctx.fillStyle = '#b07848';
   ctx.fillRect(x + w / 2 + 2, G - h + 6, w / 2 - 8, h - 12);
-  // Jars of cranberry sauce on the shelf inside.
-  for (let i = 0; i < 2; i += 1) {
-    roundRect(ctx, x + 12 + i * 18, G - h + 24, 14, 20, 3);
-    ctx.fillStyle = '#9b1d33';
-    ctx.fill();
-  }
+  for (let i = 0; i < 2; i += 1) box(ctx, x + 12 + i * 18, G - h + 24, 14, 20, 3, '#9b1d33', 0);
   circle(ctx, x + w / 2 + 10, G - h / 2, 4, '#e6b45b');
 }
 
 function margeCounter(ctx, h, x, time) {
-  const thrown = h.thrown;
-  drawMarge(ctx, x + 60, G - 66, { s: 1, throwing: thrown, time });
-  roundRect(ctx, x, G - 70, 120, 70, 4);
-  ctx.fillStyle = '#9a5f34';
-  ctx.fill();
-  ink(ctx, 2.5);
+  drawMarge(ctx, x + 60, G - 66, { s: 1, throwing: h.thrown, time });
+  box(ctx, x, G - 70, 120, 70, 4, vgrad(ctx, G - 70, G, '#a8693a', '#744322'));
   ctx.fillStyle = '#efe6d6';
   ctx.fillRect(x - 6, G - 76, 132, 10);
   ctx.strokeStyle = PALETTE.ink;
   ctx.lineWidth = 2;
   ctx.strokeRect(x - 6, G - 76, 132, 10);
-  // A pie cooling on the counter.
   ellipse(ctx, x + 98, G - 80, 14, 5, '#d58a3a');
 }
 
@@ -493,30 +469,32 @@ export function drawPowerIcon(ctx, kind, x, y, s) {
   ctx.restore();
 }
 
-/** A carving knife spinning through the air, with a speed streak. */
+/** A carving knife spinning through the air, with a dramatic gleaming motion swoosh. */
 export function drawKnife(ctx, k) {
-  // Speed lines behind the blade, dark enough to read on the pale kitchen walls.
-  ctx.strokeStyle = 'rgba(60, 30, 20, 0.45)';
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = 'rgba(255, 248, 224, 0.78)';
+  ctx.lineWidth = 3.5;
   ctx.lineCap = 'round';
-  for (const [dy, len, gap] of [[-7, 60, 30], [0, 90, 22], [7, 50, 40]]) {
+  for (const [dy, len, gap] of [[-7, 68, 24], [0, 96, 18], [7, 56, 32]]) {
     ctx.beginPath();
     ctx.moveTo(k.x - gap - len, k.y + dy);
     ctx.lineTo(k.x - gap, k.y + dy);
     ctx.stroke();
   }
-  glow(ctx, k.x + 20, k.y, 34, '#ffffff', 0.5);
-  carvingKnife(ctx, k.x - 18, k.y, Math.sin(k.spin * 20) * 0.08, 1.15);
+  ctx.strokeStyle = 'rgba(160, 42, 24, 0.42)';
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.moveTo(k.x - 108, k.y - 3);
+  ctx.lineTo(k.x - 20, k.y - 3);
+  ctx.stroke();
+  glow(ctx, k.x + 22, k.y, 38, '#fff7dc', 0.6);
+  carvingKnife(ctx, k.x - 18, k.y, Math.sin(k.spin * 20) * 0.08, 1.2);
 }
 
 export function drawPin(ctx, p) {
   ctx.save();
   ctx.translate(p.x, p.y);
   ctx.rotate(p.spin);
-  roundRect(ctx, -18, -5, 36, 10, 5);
-  ctx.fillStyle = '#d8b07a';
-  ctx.fill();
-  ink(ctx, 2);
+  box(ctx, -18, -5, 36, 10, 5, '#d8b07a', 2);
   ctx.fillStyle = '#8b5a31';
   ctx.fillRect(-26, -2.5, 8, 5);
   ctx.fillRect(18, -2.5, 8, 5);

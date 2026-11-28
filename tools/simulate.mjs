@@ -19,8 +19,7 @@ for (const skill of [1, 0.97, 0.9]) {
       const before = state.stats.hits;
       stepState(state, pilot(state));
       if (state.stats.hits > before) {
-        const t = state.fx.texts[state.fx.texts.length - 1];
-        lastHit = t ? t.text.split('!')[0] : '?';
+        lastHit = state.lastHitBy || '?';
         deaths[lastHit] = (deaths[lastHit] ?? 0) + 1;
       }
     }

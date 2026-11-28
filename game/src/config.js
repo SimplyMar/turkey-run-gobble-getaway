@@ -6,7 +6,7 @@ export const VIEW = { width: 960, height: 540 };
 export const GROUND_Y = 452;
 export const PX_PER_METRE = 40;
 export const STEP = 1 / 60;
-export const SAVE_KEY = 'gobble-getaway.v3';
+export const SAVE_KEY = 'gobble-getaway.v4';
 
 /** Pip the turkey: the player. */
 export const PIP = {
@@ -82,10 +82,10 @@ export const STAGES = [
     name: 'The Farmyard',
     blurb: 'Hop the bales. Duck the laundry. Hide in the hay.',
     start: 0,
-    speed: 330,
-    farmerSpeed: 322,
-    gapEvery: [1.2, 1.8],
-    throwEvery: [7, 9.5],
+    speed: 355,
+    farmerSpeed: 346,
+    gapEvery: [1.15, 1.72],
+    throwEvery: [6.8, 9.2],
     sprintEvery: 0,
     dog: true,
     kinds: ['bale', 'bale', 'fence', 'mud', 'laundry', 'haystack', 'chickens'],
@@ -94,10 +94,10 @@ export const STAGES = [
     key: 'patch',
     name: 'Pumpkin Patch',
     blurb: 'Rolling pumpkins, crows overhead, Biscuit on your tail.',
-    start: 450,
-    speed: 358,
-    farmerSpeed: 352,
-    gapEvery: [1.05, 1.6],
+    start: 340,
+    speed: 385,
+    farmerSpeed: 378,
+    gapEvery: [1.05, 1.55],
     throwEvery: [5.6, 7.6],
     sprintEvery: 14,
     dog: true,
@@ -107,11 +107,11 @@ export const STAGES = [
     key: 'barn',
     name: 'The Barn at Dusk',
     blurb: 'Lantern light. Pitchforks. Stay in the shadows.',
-    start: 900,
-    speed: 382,
-    farmerSpeed: 377,
-    gapEvery: [1, 1.5],
-    throwEvery: [5, 6.8],
+    start: 680,
+    speed: 412,
+    farmerSpeed: 405,
+    gapEvery: [1, 1.48],
+    throwEvery: [5.2, 7.0],
     sprintEvery: 12,
     dog: true,
     kinds: ['crate', 'pitchforks', 'beam', 'barrel', 'haystack', 'chickens', 'crate'],
@@ -120,23 +120,24 @@ export const STAGES = [
     key: 'kitchen',
     name: 'Farmhouse Kitchen',
     blurb: 'Ovens roar, knives fly, and Aunt Marge has a rolling pin.',
-    start: 1350,
-    speed: 405,
-    farmerSpeed: 401,
-    gapEvery: [1, 1.45],
-    throwEvery: [5, 7],
-    sprintEvery: 10,
+    start: 1020,
+    speed: 438,
+    farmerSpeed: 432,
+    gapEvery: [1.02, 1.44],
+    throwEvery: [5.4, 7.2],
+    sprintEvery: 11,
     dog: false,
     kinds: ['oven', 'oven', 'pot', 'rack', 'pantry', 'marge', 'oven'],
   },
 ];
 
-export const ESCAPE_METRES = 1850;
+export const ESCAPE_METRES = 1400;
 
 export const SCORE = {
   perMetre: 1,
   corn: 25,
   nearMiss: 20,
+  streakStep: 10,
   hide: 50,
   shakeOff: 150,
   bait: 40,

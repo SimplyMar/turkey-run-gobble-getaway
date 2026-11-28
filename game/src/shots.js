@@ -31,18 +31,20 @@ function rateChase(s) {
   if (inView && hx < s.pip.x - 80) score += 4;
   else if (!inView) score -= 3;
   if (s.hollis.mode === 'windup' && inView) score += 2;
-  // A carving knife clearly in flight: out of his hand, not yet at Pip.
-  const flying = s.knives.filter((k) => k.x > hx + 100 && k.x < s.pip.x - 20);
-  if (flying.length) score += 6;
-  if (flying.some((k) => k.high)) score += 2;
+  // A carving knife clearly in flight: between Hollis and Pip without covering Pip's tail.
+  const flying = s.knives.filter((k) => k.x > hx + 90 && k.x < s.pip.x - 52);
+  if (flying.length) score += 12;
+  if (flying.some((k) => k.high)) score += 1;
   if (s.cam.zoom > 1.12) score += 2;
   const fullyIn = (h) => h.x - s.scroll + HAZARDS[h.kind].w < 880;
-  if (onScreen(s, (h) => h.kind === 'oven' && heatState(h, s.time) === 'burn' && fullyIn(h))) score += 5;
+  if (onScreen(s, (h) => h.kind === 'oven' && heatState(h, s.time) === 'burn' && fullyIn(h))) score += 12;
   else if (onScreen(s, (h) => h.kind === 'oven')) score += 1;
-  if (onScreen(s, (h) => h.kind === 'marge')) score += 1;
-  if (!s.pip.onGround && s.pip.y < 400) score += 2;
-  if (s.hollis.shout.t > 0 && hx > 40) score += 1;
-  if (s.pickups.some((p) => !p.taken && p.x - s.scroll > s.pip.x && p.x - s.scroll < 900)) score += 1;
+  // Avoid Aunt Marge overlapping Hollis's raised knife; reward her only ahead of Pip.
+  if (s.hazards.some((h) => h.kind === 'marge' && Math.abs(h.x - s.scroll + 60 - hx) < 160)) score -= 8;
+  if (onScreen(s, (h) => h.kind === 'marge' && h.x - s.scroll > s.pip.x + 120)) score += 2;
+  if (!s.pip.onGround && s.pip.y < 410) score += 4;
+  if (s.hollis.shout.t > 0 && hx > 40) score += 5;
+  if (s.pickups.some((p) => !p.taken && p.x - s.scroll > s.pip.x + 20 && p.x - s.scroll < 880)) score += 2;
   return score;
 }
 
@@ -79,8 +81,9 @@ function bestFrame(seed, metres, seconds, rate, pilotOptions, attempts = 16) {
   return best;
 }
 
-/** A whole run from the farmyard gate, played until it ends: the end screen shows its real ledger. */
+/** A whole run from the farmyard gate, played until it ends: prefers a clean Grade S escape. */
 function finishedRun(seed) {
+  let bestEscaped = null;
   let fallback = null;
   for (let attempt = 0; attempt < 30; attempt += 1) {
     const state = createState(seed * 4243 + attempt * 17);
@@ -88,10 +91,13 @@ function finishedRun(seed) {
     for (let i = 0; i < 420 / STEP && !state.outcome; i += 1) stepState(state, pilot(state));
     if (!state.outcome) continue;
     for (let i = 0; i < 70; i += 1) stepState(state, {});
-    if (state.outcome === 'escaped') return state;
+    if (state.outcome === 'escaped') {
+      if (state.stats.hits === 0) return state;
+      if (!bestEscaped || state.stats.hits < bestEscaped.stats.hits) bestEscaped = state;
+    }
     if (!fallback || state.metres > fallback.metres) fallback = state;
   }
-  return fallback;
+  return bestEscaped ?? fallback;
 }
 
 export function tallyOf(state, goals, best) {
@@ -121,11 +127,11 @@ export function tallyOf(state, goals, best) {
 export function stageShot(name, seed = 1) {
   const view = { time: 1.15, best: 3420, bestGrade: 'A', runs: 12, medals: 17, hot: null, goals: pickGoals(4).map((g, i) => ({ text: g.text, done: i === 0 })) };
   if (name === 'chase') {
-    const state = bestFrame(seed, 1372, 20, rateChase, { skill: 1, hide: 0 }, 48);
+    const state = bestFrame(seed, 1045, 22, rateChase, { skill: 1, hide: 0 }, 56);
     return { screen: 'play', state, view };
   }
   if (name === 'stealth') {
-    const state = bestFrame(seed, 905, 22, rateStealth, { skill: 1, hide: 1 });
+    const state = bestFrame(seed, 695, 22, rateStealth, { skill: 1, hide: 1 });
     return { screen: 'play', state, view };
   }
   if (name === 'end') {

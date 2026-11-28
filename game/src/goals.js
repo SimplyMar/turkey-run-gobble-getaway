@@ -10,7 +10,7 @@ export const GOAL_POOL = [
   { id: 'oven3', text: 'Leap 3 roaring ovens', test: (s) => s.ovensPassed >= 3 },
   { id: 'power2', text: 'Grab 2 power-ups', test: (s) => s.powerups >= 2 },
   { id: 'close5', text: 'Pull off 5 close shaves', test: (s) => s.nearMisses >= 5 },
-  { id: 'kitchen', text: 'Reach the kitchen', test: (s, r) => r.metres >= 1350 },
+  { id: 'kitchen', text: 'Reach the kitchen', test: (s, r) => r.metres >= 1020 },
   { id: 'clean', text: 'Escape without a scratch', test: (s, r) => r.escaped && s.hits === 0 },
 ];
 
